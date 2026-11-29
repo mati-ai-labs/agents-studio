@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -241,4 +241,126 @@ export async function materializeRemoteClaudeConfig(input: {
     }),
     input.options,
   );
+}
+
+function parseJsonObject(raw: string | null): Record<string, unknown> | null {
+  if (!raw?.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readTextOrNull(file: string): Promise<string | null> {
+  return fs.readFile(file, "utf8").catch(() => null);
+}
+
+/**
+ * The Studio's user-scope MCP servers. Claude Code keeps them in its state
+ * file, not settings.json: `.config.json` (2.1.3xx) or `.claude.json` inside
+ * CLAUDE_CONFIG_DIR, and `~/.claude.json` when no config dir is set. Earlier
+ * files win per server name.
+ */
+export async function readStudioClaudeMcpServers(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<Record<string, unknown>> {
+  const sharedDir = resolveSharedClaudeConfigDir(env);
+  const files = [path.join(sharedDir, ".config.json"), path.join(sharedDir, ".claude.json")];
+  if (!nonEmpty(env.CLAUDE_CONFIG_DIR)) files.push(path.join(os.homedir(), ".claude.json"));
+  const servers: Record<string, unknown> = {};
+  for (const file of files) {
+    const found = parseJsonObject(await readTextOrNull(file))?.mcpServers;
+    if (!found || typeof found !== "object" || Array.isArray(found)) continue;
+    for (const [name, server] of Object.entries(found as Record<string, unknown>)) {
+      if (!(name in servers)) servers[name] = server;
+    }
+  }
+  return servers;
+}
+
+export function parseMcpServerAllowlist(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  return [...new Set(value.filter((entry): entry is string => typeof entry === "string").map((entry) => entry.trim()).filter(Boolean))];
+}
+
+/**
+ * Write only the allowlisted Studio MCP servers to a run-scoped config, for use
+ * with --strict-mcp-config. Every MCP the Studio registers otherwise ships its
+ * full tool schemas on every turn (a research run carried 46 GitHub tools it
+ * never used).
+ */
+export async function writeAllowlistedClaudeMcpConfig(input: {
+  stateDir: string;
+  runId: string;
+  allowlist: string[];
+  env?: NodeJS.ProcessEnv;
+}): Promise<{ path: string; servers: string[]; missing: string[] }> {
+  const studio = await readStudioClaudeMcpServers(input.env ?? process.env);
+  const mcpServers: Record<string, unknown> = {};
+  const missing: string[] = [];
+  for (const name of input.allowlist) {
+    if (name in studio) mcpServers[name] = studio[name];
+    else missing.push(name);
+  }
+  const configDir = path.join(input.stateDir, "runs", input.runId, "mcp");
+  const configPath = path.join(configDir, "studio-mcp-allowlist.json");
+  await fs.mkdir(configDir, { recursive: true });
+  await fs.writeFile(configPath, JSON.stringify({ mcpServers }), { mode: 0o600 });
+  return { path: configPath, servers: Object.keys(mcpServers), missing };
+}
+
+export function resolveIsolatedClaudeConfigDir(env: NodeJS.ProcessEnv, companyId: string): string {
+  const instanceRoot = resolvePaperclipInstanceRootForAdapter({
+    homeDir: nonEmpty(env.PAPERCLIP_HOME) ?? undefined,
+    instanceId: nonEmpty(env.PAPERCLIP_INSTANCE_ID) ?? undefined,
+    env,
+  });
+  return path.join(instanceRoot, "companies", companyId, "claude-config-isolated");
+}
+
+async function writeFileAtomic(file: string, contents: string | Buffer, mode = 0o600) {
+  const tmp = `${file}.tmp-${process.pid}-${randomUUID()}`;
+  await fs.writeFile(tmp, contents, { mode });
+  await fs.rename(tmp, file);
+}
+
+/**
+ * A per-company Claude config dir carrying the Studio's settings (model
+ * routing, hooks, deny rules), CLAUDE.md and MCP servers, but none of the
+ * box-wide skills, commands or agents under ~/.claude. Those were listed in
+ * every agent's context on every turn (57 skills, ~4.6K tokens) whatever the
+ * agent was assigned; Paperclip-assigned skills still arrive via --add-dir.
+ */
+export async function prepareIsolatedClaudeConfigDir(input: {
+  env: NodeJS.ProcessEnv;
+  companyId: string;
+}): Promise<string> {
+  const sharedDir = resolveSharedClaudeConfigDir(input.env);
+  const dir = resolveIsolatedClaudeConfigDir(input.env, input.companyId);
+  if (path.resolve(sharedDir) === path.resolve(dir)) return dir;
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  for (const name of SEEDED_SHARED_FILES) {
+    const contents = await fs.readFile(path.join(sharedDir, name)).catch(() => null);
+    if (contents === null) continue;
+    const current = await fs.readFile(path.join(dir, name)).catch(() => null);
+    if (current && current.equals(contents)) continue;
+    await writeFileAtomic(path.join(dir, name), contents);
+  }
+
+  const mcpServers = await readStudioClaudeMcpServers(input.env);
+  const stateFiles = [path.join(dir, ".config.json"), path.join(dir, ".claude.json")];
+  let merged = false;
+  for (const file of stateFiles) {
+    const state = parseJsonObject(await readTextOrNull(file));
+    if (!state) continue;
+    merged = true;
+    if (JSON.stringify(state.mcpServers ?? {}) === JSON.stringify(mcpServers)) continue;
+    await writeFileAtomic(file, JSON.stringify({ ...state, mcpServers }, null, 2));
+  }
+  if (!merged && Object.keys(mcpServers).length > 0) {
+    await writeFileAtomic(path.join(dir, ".claude.json"), JSON.stringify({ mcpServers }, null, 2));
+  }
+  return dir;
 }
