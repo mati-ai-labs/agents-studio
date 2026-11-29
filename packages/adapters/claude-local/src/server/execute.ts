@@ -78,6 +78,9 @@ import {
   resolveManagedClaudeRuntimeStateDir,
   resolveSharedClaudeConfigDir,
   writePaperclipClaudeMcpConfig,
+  parseMcpServerAllowlist,
+  prepareIsolatedClaudeConfigDir,
+  writeAllowlistedClaudeMcpConfig,
 } from "./claude-config.js";
 import { claudeCommandSupportsEffortFlag } from "./cli-capabilities.js";
 import { resolveClaudeDesiredSkillNames } from "./skills.js";
@@ -646,6 +649,18 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
     servers: runtimeMcpServers,
   });
   const localMcpConfigDir = path.dirname(localMcpConfigPath);
+  // Opt-in per agent: only these Studio MCP servers are loaded (strict mode).
+  const mcpServerAllowlist = parseMcpServerAllowlist(config.mcpServerAllowlist);
+  const studioMcpAllowlist = mcpServerAllowlist && !executionTargetIsRemote
+    ? await writeAllowlistedClaudeMcpConfig({ stateDir: claudeRuntimeStateDir, runId, allowlist: mcpServerAllowlist })
+    : null;
+  if (studioMcpAllowlist) {
+    await onLog(
+      "stdout",
+      `[paperclip] Restricting Studio MCP servers to allowlist: ${studioMcpAllowlist.servers.join(", ") || "(none)"}` +
+        `${studioMcpAllowlist.missing.length > 0 ? ` (not registered: ${studioMcpAllowlist.missing.join(", ")})` : ""}.\n`,
+    );
+  }
   const sharedClaudeConfigDir = resolveSharedClaudeConfigDir(process.env);
   const networkScope = parseLocalProcessNetworkScope(config.networkScope);
   const filesystemScope = parseLocalProcessFilesystemScope(config.filesystemScope);
@@ -676,6 +691,17 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
       "stdout",
       `[paperclip] Confining Claude with ${scopes} scope.\n`,
     );
+  }
+  // Opt-in per agent: keep the box-wide ~/.claude skills/commands/agents out of
+  // the session; Paperclip-assigned skills still arrive via --add-dir.
+  if (
+    config.isolateUserSkills === true &&
+    !executionTargetIsRemote &&
+    !hasExplicitClaudeConfigDir &&
+    !(typeof env.CLAUDE_CONFIG_DIR === "string" && env.CLAUDE_CONFIG_DIR.trim().length > 0)
+  ) {
+    env.CLAUDE_CONFIG_DIR = await prepareIsolatedClaudeConfigDir({ env: process.env, companyId: agent.companyId });
+    await onLog("stdout", `[paperclip] Using isolated Claude config dir without box-wide skills: ${env.CLAUDE_CONFIG_DIR}\n`);
   }
   const useManagedRemoteClaudeConfig =
     executionTargetIsRemote &&
@@ -1101,7 +1127,10 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
     if (runtimeMcpServers.length > 0 && !mcpConfigPathsForArgs.includes(effectiveMcpConfigPath)) {
       args.push("--mcp-config", effectiveMcpConfigPath);
     }
-    if (runtimeMcpServers.length > 0) {
+    if (studioMcpAllowlist) {
+      args.push("--mcp-config", studioMcpAllowlist.path);
+    }
+    if (runtimeMcpServers.length > 0 || studioMcpAllowlist) {
       args.push("--strict-mcp-config");
     }
     args.push("--add-dir", effectivePromptBundleAddDir);
