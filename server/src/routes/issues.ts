@@ -3988,6 +3988,36 @@ export function issueRoutes(
     return run;
   }
 
+  // Delegated child work must be able to hand its deliverable up the tree: a
+  // parent that splits a report across child issues tells each child to attach
+  // its file to the parent, but the parent is assigned to someone else, so the
+  // normal mutation boundary rejects the upload and the whole tree deadlocks.
+  // Allow attaching (only attaching) to an ancestor when the agent's current
+  // run is on an issue it owns that sits below the target.
+  async function agentRunIssueIsBelow(req: Request, target: { id: string; companyId: string }) {
+    const run = await loadActorRunContext(req, target.companyId);
+    const context = run?.contextSnapshot as Record<string, unknown> | null | undefined;
+    const runIssueId = typeof context?.issueId === "string" ? context.issueId : null;
+    if (!runIssueId || runIssueId === target.id) return false;
+    const runIssue = await svc.getById(runIssueId);
+    if (!runIssue || runIssue.companyId !== target.companyId || runIssue.assigneeAgentId !== req.actor.agentId) {
+      return false;
+    }
+    let currentId: string | null = runIssue.parentId ?? null;
+    const seen = new Set<string>();
+    for (let depth = 0; currentId && depth < 32 && !seen.has(currentId); depth += 1) {
+      if (currentId === target.id) return true;
+      seen.add(currentId);
+      const ancestor: { parentId: string | null } | null = await db
+        .select({ id: issueRows.id, parentId: issueRows.parentId })
+        .from(issueRows)
+        .where(and(eq(issueRows.id, currentId), eq(issueRows.companyId, target.companyId)))
+        .then((rows) => rows[0] ?? null);
+      currentId = ancestor?.parentId ?? null;
+    }
+    return false;
+  }
+
   async function assertCheapRecoveryIssueAssigneeProfileAllowed(
     req: Request,
     res: Response,
@@ -10509,7 +10539,11 @@ export function issueRoutes(
       res.status(422).json({ error: "Issue does not belong to company" });
       return;
     }
-    if (!(await assertAgentIssueMutationAllowed(req, res, issue))) return;
+    if (req.actor.type === "agent" && await agentRunIssueIsBelow(req, issue)) {
+      if (!(await assertIssueReadAllowed(req, res, issue))) return;
+    } else if (!(await assertAgentIssueMutationAllowed(req, res, issue))) {
+      return;
+    }
     if (!(await assertDeliverableMutationAllowedByRunContext(req, res, issue))) return;
 
     const company = await companiesSvc.getById(companyId);

@@ -760,12 +760,28 @@ function definitionPatch(definition: BuiltInAgentDefinition, input: BuiltInAgent
   };
 }
 
+// A definition's default model is a preference, not a requirement: an instance
+// behind an Anthropic-compatible gateway (e.g. MiniMax) may not serve it. Drop
+// it so the adapter default applies instead of failing company onboarding.
+// Explicitly requested models still go through assertKnownBuiltInAgentModel.
+async function withServableDefaultModel(adapterType: string, adapterConfig: Record<string, unknown>) {
+  const model = typeof adapterConfig.model === "string" ? adapterConfig.model.trim() : "";
+  if (!model) return adapterConfig;
+  const models = await listAdapterModels(adapterType);
+  if (models.length === 0 || models.some((candidate) => candidate.id === model)) return adapterConfig;
+  const { model: _unservable, ...rest } = adapterConfig;
+  return rest;
+}
+
 async function assertKnownBuiltInAgentModel(
   definition: BuiltInAgentDefinition,
   input: BuiltInAgentProvisionInput,
 ) {
+  // Definition defaults are reconciled by withServableDefaultModel; only a
+  // model the caller explicitly asked for is a hard error.
+  if (!input.adapterConfig) return;
   const adapterType = input.adapterType ?? defaultAdapterType(definition);
-  const adapterConfig = input.adapterConfig ?? definition.defaultAdapterConfig ?? {};
+  const adapterConfig = input.adapterConfig;
   const model = typeof adapterConfig.model === "string" ? adapterConfig.model.trim() : "";
   if (!model || !hasCompleteAdapterConfig(adapterType, adapterConfig)) return;
 
@@ -868,7 +884,9 @@ export function builtInAgentService(db: Db) {
       return {
         ...input,
         adapterType: definition.defaultAdapterType,
-        adapterConfig: definition.defaultAdapterConfig ? { ...definition.defaultAdapterConfig } : undefined,
+        adapterConfig: definition.defaultAdapterConfig
+          ? await withServableDefaultModel(defaultAdapterType(definition), { ...definition.defaultAdapterConfig })
+          : undefined,
       };
     }
     if (!definition.bundle) return input;
@@ -1698,7 +1716,12 @@ export function builtInAgentService(db: Db) {
       ? await findSingleRootManager(companyId)
       : null;
     const pending = await agentSvc.create(companyId, {
-      ...definitionPatch(definition, input),
+      ...definitionPatch(definition, input.adapterConfig ? input : {
+        ...input,
+        adapterConfig: definition.defaultAdapterConfig
+          ? await withServableDefaultModel(defaultAdapterType(definition), { ...definition.defaultAdapterConfig })
+          : undefined,
+      }),
       status: "pending_approval",
       reportsTo,
       metadata: builtInMetadata(definition),
