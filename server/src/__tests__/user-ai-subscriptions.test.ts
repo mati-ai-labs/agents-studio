@@ -189,6 +189,37 @@ describeDb("user AI subscriptions (db)", () => {
     expect(b!.envOverrides.CLAUDE_CONFIG_DIR).not.toBe(configDir);
   });
 
+  it("gives personal-subscription Claude runs the Studio's MCP servers", async () => {
+    const shared = process.env.CLAUDE_CONFIG_DIR!;
+    const vectorMemory = { type: "stdio", command: "/usr/bin/python3", args: ["/srv/vector-memory/server.py"] };
+    await fs.writeFile(
+      path.join(shared, ".claude.json"),
+      JSON.stringify({ userID: "studio", mcpServers: { "vector-memory": vectorMemory } }),
+    );
+    try {
+      const svc = userAiSubscriptionService(db);
+      await svc.saveClaudeSetupToken("user-mcp", `sk-ant-oat01-${"m".repeat(40)}`);
+
+      // First run: no CLI state yet, so the servers land in a fresh .claude.json.
+      const first = await svc.prepareRun({ ownerUserId: "user-mcp", provider: "claude", adapterConfig: {} });
+      const dir = first!.envOverrides.CLAUDE_CONFIG_DIR!;
+      expect(JSON.parse(await fs.readFile(path.join(dir, ".claude.json"), "utf8")).mcpServers).toEqual({
+        "vector-memory": vectorMemory,
+      });
+
+      // Newer CLIs keep state in .config.json; merge in without dropping their state.
+      await fs.writeFile(path.join(dir, ".config.json"), JSON.stringify({ userID: "user", projects: { "/w": {} } }));
+      await Promise.all([
+        svc.prepareRun({ ownerUserId: "user-mcp", provider: "claude", adapterConfig: {} }),
+        svc.prepareRun({ ownerUserId: "user-mcp", provider: "claude", adapterConfig: {} }),
+      ]);
+      const state = JSON.parse(await fs.readFile(path.join(dir, ".config.json"), "utf8"));
+      expect(state).toMatchObject({ userID: "user", projects: { "/w": {} }, mcpServers: { "vector-memory": vectorMemory } });
+    } finally {
+      await fs.rm(path.join(shared, ".claude.json"), { force: true });
+    }
+  });
+
   it("prepares a Codex run with the user's own CODEX_HOME and keeps refreshed tokens", async () => {
     const svc = userAiSubscriptionService(db);
     await svc.saveCodexAuthJson("user-c", codexAuth("c@example.com"));
