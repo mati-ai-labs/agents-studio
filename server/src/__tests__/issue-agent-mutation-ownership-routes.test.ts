@@ -14,6 +14,7 @@ const mockIssueService = vi.hoisted(() => ({
   addComment: vi.fn(),
   assertCheckoutOwner: vi.fn(),
   create: vi.fn(),
+  createAttachment: vi.fn(),
   createChild: vi.fn(),
   decomposeAcceptedPlan: vi.fn(),
   getAttachmentById: vi.fn(),
@@ -927,6 +928,95 @@ describe("agent issue mutation checkout ownership", () => {
     expect(res.body.error).toBe("Issue not found");
     expect(mockAccessService.decide).not.toHaveBeenCalledWith(expect.objectContaining({ action: "issue:comment" }));
     expect(mockIssueService.addComment).not.toHaveBeenCalled();
+  });
+
+  describe("child deliverables attached to an ancestor issue", () => {
+    const childIssueId = "99999999-9999-4999-8999-999999999999";
+    const childRunId = "66666666-6666-4666-8666-666666666666";
+
+    function delegatedChildDb(runIssueId: string) {
+      const runRows = [{ id: childRunId, companyId, agentId: peerAgentId, agentCompanyId: companyId, contextSnapshot: { issueId: runIssueId } }];
+      const rowsForSelection = (selection: Record<string, unknown>) => {
+        const keys = Object.keys(selection);
+        if (keys.includes("entityId")) return [];
+        if (keys.includes("contextSnapshot") || keys.includes("agentCompanyId")) return runRows;
+        if (keys.includes("parentId")) return [{ id: issueId, parentId: null }];
+        return [{ id: peerAgentId, companyId, permissions: {}, role: "engineer", reportsTo: null }];
+      };
+      const buildQuery = (selection: Record<string, unknown>) => {
+        const whereResult = {
+          orderBy: vi.fn(async () => []),
+          then: async (resolve: (rows: unknown[]) => unknown) => resolve(rowsForSelection(selection)),
+        };
+        const query = { innerJoin: vi.fn(() => query), where: vi.fn(() => whereResult) };
+        return query;
+      };
+      return {
+        transaction: async (callback: (tx: Record<string, never>) => Promise<unknown>) => callback({}),
+        select: vi.fn((selection: Record<string, unknown> = {}) => ({ from: vi.fn(() => buildQuery(selection)) })),
+      };
+    }
+
+    beforeEach(() => {
+      // The parent belongs to another agent, so a normal issue:mutate is denied.
+      mockAccessService.decide.mockImplementation(async (input: { action: string }) => ({
+        allowed: input.action !== "issue:mutate",
+        action: input.action,
+        reason: input.action !== "issue:mutate" ? "allow_explicit_grant" : "deny_missing_grant",
+        explanation: "Delegated child test boundary.",
+      }));
+      mockIssueService.getById.mockImplementation(async (id: string) =>
+        id === childIssueId
+          ? makeIssue({ id: childIssueId, parentId: issueId, assigneeAgentId: peerAgentId, identifier: "PAP-1650" })
+          : id === "88888888-8888-4888-8888-888888888888"
+            ? makeIssue({ id, parentId: null, assigneeAgentId: peerAgentId, identifier: "PAP-1651" })
+            : makeIssue({ assigneeAgentId: ownerAgentId }),
+      );
+      mockCompanyService.getById.mockResolvedValue({ id: companyId, attachmentMaxBytes: null });
+      mockStorageService.putFile.mockResolvedValue({
+        provider: "local_disk",
+        objectKey: "issues/report.md",
+        contentType: "text/markdown",
+        byteSize: 6,
+        sha256: "abc",
+        originalFilename: "report.md",
+      });
+      mockIssueService.createAttachment.mockResolvedValue({
+        id: "attachment-1",
+        issueId,
+        companyId,
+        contentType: "text/markdown",
+        byteSize: 6,
+        originalFilename: "report.md",
+      });
+    });
+
+    it("lets the child's assignee attach its deliverable to the parent", async () => {
+      const app = await createApp(peerActor({ runId: childRunId }), delegatedChildDb(childIssueId));
+
+      const res = await request(app)
+        .post(`/api/companies/${companyId}/issues/${issueId}/attachments`)
+        .attach("file", Buffer.from("report"), { filename: "report.md", contentType: "text/markdown" });
+
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      expect(mockIssueService.createAttachment).toHaveBeenCalledWith(
+        expect.objectContaining({ issueId, createdByAgentId: peerAgentId }),
+      );
+    });
+
+    it("still rejects an agent whose run issue is not below the target", async () => {
+      const app = await createApp(
+        peerActor({ runId: childRunId }),
+        delegatedChildDb("88888888-8888-4888-8888-888888888888"),
+      );
+
+      const res = await request(app)
+        .post(`/api/companies/${companyId}/issues/${issueId}/attachments`)
+        .attach("file", Buffer.from("report"), { filename: "report.md", contentType: "text/markdown" });
+
+      expect(res.status).toBe(403);
+      expect(mockStorageService.putFile).not.toHaveBeenCalled();
+    });
   });
 
   it("rejects the checked-out owner without a run id on attachment upload (401)", async () => {
