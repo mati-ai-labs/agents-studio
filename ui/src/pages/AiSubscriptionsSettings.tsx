@@ -5,8 +5,11 @@ import {
   aiSubscriptionsApi,
   type AiSubscriptionProvider,
   type AiSubscriptionSummary,
+  type AiSubscriptionUsage,
   type CodexDeviceLoginState,
 } from "@/api/aiSubscriptions";
+import { QuotaBar } from "@/components/QuotaBar";
+import { formatCents, formatTokens } from "@/lib/utils";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { queryKeys } from "../lib/queryKeys";
 import { Button } from "@/components/ui/button";
@@ -41,10 +44,46 @@ function StatusLine({ sub }: { sub: AiSubscriptionSummary | undefined }) {
   );
 }
 
+function UsagePanel({ usage }: { usage: AiSubscriptionUsage | undefined }) {
+  if (!usage) return null;
+  return (
+    <div className="space-y-3 rounded-md border border-border bg-background p-3">
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Usage</p>
+      {usage.quotaError ? (
+        <p className="text-xs text-muted-foreground">Live limits unavailable: {usage.quotaError}</p>
+      ) : (
+        usage.quotaWindows.map((window) => (
+          <QuotaBar
+            key={window.label}
+            label={window.label}
+            percentUsed={window.usedPercent ?? 0}
+            leftLabel={window.valueLabel ?? (window.usedPercent == null ? "n/a" : `${window.usedPercent}% used`)}
+            rightLabel={window.resetsAt ? `resets ${new Date(window.resetsAt).toLocaleString()}` : window.detail ?? undefined}
+          />
+        ))
+      )}
+      <p className="text-xs text-muted-foreground">
+        Last {usage.days} days: <span className="font-mono text-foreground">{usage.runCount}</span> runs
+        {" · "}
+        <span className="font-mono text-foreground">{formatTokens(usage.inputTokens + usage.cachedInputTokens)}</span> in
+        {" · "}
+        <span className="font-mono text-foreground">{formatTokens(usage.outputTokens)}</span> out
+        {usage.equivalentCostCents != null ? (
+          <>
+            {" · "}
+            <span className="font-mono text-foreground">{formatCents(usage.equivalentCostCents)}</span> API-equivalent
+          </>
+        ) : null}
+      </p>
+    </div>
+  );
+}
+
 function ProviderCard(props: {
   title: string;
   description: string;
   sub: AiSubscriptionSummary | undefined;
+  usage?: AiSubscriptionUsage;
   onDisconnect: () => void;
   disconnecting: boolean;
   children: React.ReactNode;
@@ -64,6 +103,7 @@ function ProviderCard(props: {
           </Button>
         ) : null}
       </div>
+      {props.sub ? <UsagePanel usage={props.usage} /> : null}
       {props.children}
     </section>
   );
@@ -137,6 +177,14 @@ export function AiSubscriptionsSettings() {
     // Poll while a Codex device login is waiting for approval.
     refetchInterval: (query) => (query.state.data?.codexDeviceLogin.state === "pending" ? 3000 : false),
   });
+
+  const usageQuery = useQuery({
+    queryKey: queryKeys.aiSubscriptions.usage,
+    queryFn: () => aiSubscriptionsApi.myUsage(),
+    enabled: (mineQuery.data?.subscriptions.length ?? 0) > 0,
+    refetchInterval: 60_000,
+  });
+  const usageByProvider = new Map((usageQuery.data ?? []).map((u) => [u.provider, u]));
 
   const deviceState = mineQuery.data?.codexDeviceLogin ?? { state: "idle" as const };
   const byProvider = new Map<AiSubscriptionProvider, AiSubscriptionSummary>(
@@ -227,6 +275,7 @@ export function AiSubscriptionsSettings() {
         title="Claude (Pro / Max)"
         description="Used by agents that run on Claude Code."
         sub={byProvider.get("claude")}
+        usage={usageByProvider.get("claude")}
         onDisconnect={() => disconnect.mutate("claude")}
         disconnecting={disconnect.isPending}
       >
@@ -266,6 +315,7 @@ export function AiSubscriptionsSettings() {
         title="Codex (ChatGPT Plus / Pro / Team)"
         description="Used by agents that run on Codex."
         sub={byProvider.get("codex")}
+        usage={usageByProvider.get("codex")}
         onDisconnect={() => disconnect.mutate("codex")}
         disconnecting={disconnect.isPending}
       >

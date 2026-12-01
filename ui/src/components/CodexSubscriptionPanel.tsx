@@ -5,6 +5,10 @@ interface CodexSubscriptionPanelProps {
   windows: QuotaWindow[];
   source?: string | null;
   error?: string | null;
+  /** Whose subscription this is, e.g. "Studio default" or "Your personal subscription". */
+  owner?: string | null;
+  /** Account the credential belongs to, when known. */
+  accountLabel?: string | null;
 }
 
 const WINDOW_PRIORITY = [
@@ -56,6 +60,8 @@ export function CodexSubscriptionPanel({
   windows,
   source = null,
   error = null,
+  owner = null,
+  accountLabel = null,
 }: CodexSubscriptionPanelProps) {
   const ordered = orderedWindows(windows);
   const accountWindows = ordered.filter((window) => !isModelSpecific(window.label));
@@ -66,10 +72,10 @@ export function CodexSubscriptionPanel({
       <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
         <div className="min-w-0">
           <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-            Codex subscription
+            {owner ? `${owner} · ` : ""}Codex subscription
           </div>
           <div className="mt-1 text-sm text-muted-foreground">
-            Live Codex quota windows.
+            {accountLabel ? `${accountLabel} · ` : ""}Live Codex quota windows.
           </div>
         </div>
         {source ? (

@@ -178,15 +178,24 @@ Judge the action's real effect (e.g. a curl POST that creates an issue, a push t
 - If the input has "scriptContents", the command runs those script files: judge what the scripts do, not just the command line.
 - Writing or editing a file whose content performs an action that breaks a rule (e.g. a script that changes an agent's config) counts as that action: treat it the same as running it.`;
 
-/** Default classifier: an Anthropic-compatible Messages call on the agents' own provider (MiniMax on prod). */
+/** Default classifier: an Anthropic-compatible Messages call on the agents' own provider. */
 export const defaultClassifier: ClassifierFn = async (call) => {
   // A dedicated classifier provider can be set; otherwise the agents' own
-  // Anthropic-compatible provider (MiniMax on prod) is used.
+  // provider is used: an Anthropic-compatible key, or the Studio's Claude
+  // subscription token (Haiku, so classification barely touches the plan).
   const provider = resolveClaudeProviderEnv();
+  const dedicatedToken = process.env.GUARDRAIL_CLASSIFIER_API_KEY ?? provider.token;
+  const anthropicHost = !provider.baseUrl || /^https:\/\/api\.anthropic\.com\/?$/.test(provider.baseUrl);
+  const oauthToken = !dedicatedToken && anthropicHost ? provider.oauthToken ?? null : null;
   const baseUrl = process.env.GUARDRAIL_CLASSIFIER_BASE_URL ?? provider.baseUrl ?? "https://api.anthropic.com";
-  const token = process.env.GUARDRAIL_CLASSIFIER_API_KEY ?? provider.token;
+  const token = dedicatedToken ?? oauthToken;
   if (!token) throw new Error("no provider key for the guardrail classifier");
-  const model = process.env.GUARDRAIL_CLASSIFIER_MODEL ?? process.env.ANTHROPIC_MODEL ?? "claude-haiku-4-5";
+  const model = process.env.GUARDRAIL_CLASSIFIER_MODEL
+    ?? (oauthToken ? "claude-haiku-4-5" : process.env.ANTHROPIC_MODEL ?? "claude-haiku-4-5");
+  // Subscription tokens must use the OAuth beta and identify as Claude Code.
+  const system = oauthToken
+    ? [{ type: "text", text: "You are Claude Code, Anthropic's official CLI for Claude." }, { type: "text", text: CLASSIFIER_SYSTEM }]
+    : CLASSIFIER_SYSTEM;
   const rulesText = call.rules
     .map((rule) => `- id=${rule.id} [${rule.action === "block" ? "block" : "require_approval"}] ${rule.name}: ${rule.rule}`)
     .join("\n");
@@ -201,13 +210,14 @@ export const defaultClassifier: ClassifierFn = async (call) => {
       headers: {
         "content-type": "application/json",
         "anthropic-version": "2023-06-01",
-        "x-api-key": token,
-        authorization: `Bearer ${token}`,
+        ...(oauthToken
+          ? { authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20" }
+          : { "x-api-key": token, authorization: `Bearer ${token}` }),
       },
       body: JSON.stringify({
         model,
         max_tokens: 4096,
-        system: CLASSIFIER_SYSTEM,
+        system,
         messages: [{ role: "user", content: user }],
       }),
       signal: AbortSignal.timeout(25_000),

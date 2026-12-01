@@ -149,6 +149,14 @@ jobs:
           tar -xzf /tmp/agents-studio-build.tgz -C "$repo"
           rm -f /tmp/agents-studio-build.tgz /tmp/agents-studio-build.tgz.sha256
 
+          # claude_local agents shell out to this CLI. A stale CLI breaks
+          # against newer models (e.g. WebSearch 400s on thinking:disabled), so
+          # keep it current on every deploy. A failed update must not block
+          # the deploy; the old binary keeps working for everything else.
+          if [[ -x /home/ubuntu/.local/bin/claude ]]; then
+            /home/ubuntu/.local/bin/claude update 2>&1 | tail -n 3 || echo "claude update failed; keeping $(/home/ubuntu/.local/bin/claude --version)" >&2
+          fi
+
           npx --yes pm2 reload ecosystem.config.cjs --update-env
 
           for attempt in $(seq 1 150); do

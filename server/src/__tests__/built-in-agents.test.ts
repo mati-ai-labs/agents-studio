@@ -397,6 +397,33 @@ describeEmbeddedPostgres("built-in agents", () => {
     expect(rows).toHaveLength(0);
   });
 
+  it("drops a default model the instance's Anthropic gateway does not serve", async () => {
+    const companyId = await seedCompany();
+    const previousEnv = {
+      ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL,
+      ANTHROPIC_AUTH_TOKEN: process.env.ANTHROPIC_AUTH_TOKEN,
+      ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    };
+    process.env.ANTHROPIC_BASE_URL = "https://gateway.example.test/anthropic";
+    process.env.ANTHROPIC_AUTH_TOKEN = `gateway-token-${randomUUID()}`;
+    delete process.env.ANTHROPIC_API_KEY;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ data: [{ id: "MiniMax-M2", display_name: "MiniMax M2" }] }), { status: 200 }),
+    );
+    try {
+      const ready = await builtInAgentService(db).ensure(companyId, "summarizer");
+      const [row] = await db.select().from(agents).where(eq(agents.id, ready.agentId!));
+      expect(row?.adapterType).toBe("claude_local");
+      expect((row?.adapterConfig as Record<string, unknown>).model).toBeUndefined();
+    } finally {
+      fetchSpy.mockRestore();
+      for (const [key, value] of Object.entries(previousEnv)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
   it("recovers an orphaned marked row instead of creating a duplicate", async () => {
     const companyId = await seedCompany();
     const orphanId = randomUUID();
@@ -589,7 +616,11 @@ describeEmbeddedPostgres("built-in agents", () => {
       "paperclipai/bundled/paperclip-operations/reflection-coach",
     );
 
-    const [routine] = await db.select().from(routines).where(eq(routines.companyId, companyId));
+    // The Summarizer is auto-provisioned alongside, so select this agent's routine explicitly.
+    const [routine] = await db
+      .select()
+      .from(routines)
+      .where(and(eq(routines.companyId, companyId), eq(routines.assigneeAgentId, state.agentId!)));
     expect(routine).toMatchObject({
       title: "Review recent agent trajectories for coaching proposals",
       status: "paused",

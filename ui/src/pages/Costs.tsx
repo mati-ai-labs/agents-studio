@@ -12,6 +12,7 @@ import type {
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronRight, Coins, DollarSign, ReceiptText } from "lucide-react";
 import { budgetsApi } from "../api/budgets";
 import { costsApi } from "../api/costs";
+import { aiSubscriptionsApi } from "../api/aiSubscriptions";
 import { BillerSpendCard } from "../components/BillerSpendCard";
 import { BudgetIncidentCard } from "../components/BudgetIncidentCard";
 import { BudgetPolicyCard } from "../components/BudgetPolicyCard";
@@ -22,7 +23,7 @@ import { FinanceTimelineCard } from "../components/FinanceTimelineCard";
 import { Identity } from "../components/Identity";
 import { PageSkeleton } from "../components/PageSkeleton";
 import { PageTabBar } from "../components/PageTabBar";
-import { ProviderQuotaCard } from "../components/ProviderQuotaCard";
+import { ProviderQuotaCard, type PersonalSubscriptionQuota } from "../components/ProviderQuotaCard";
 import { StatusBadge } from "../components/StatusBadge";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useCompany } from "../context/CompanyContext";
@@ -383,6 +384,30 @@ export function Costs() {
     return map;
   }, [windowData]);
 
+  // The signed-in user's own subscriptions (never anyone else's), shown under the Studio default limits.
+  const { data: mySubscriptions } = useQuery({
+    queryKey: queryKeys.aiSubscriptions.mine,
+    queryFn: () => aiSubscriptionsApi.listMine(),
+  });
+  const hasPersonalSubscriptions = (mySubscriptions?.subscriptions.length ?? 0) > 0;
+  const { data: myUsage } = useQuery({
+    queryKey: queryKeys.aiSubscriptions.usage,
+    queryFn: () => aiSubscriptionsApi.myUsage(),
+    enabled: hasPersonalSubscriptions,
+    refetchInterval: 60_000,
+  });
+  const personalQuotasByProvider = useMemo(() => {
+    const map = new Map<string, PersonalSubscriptionQuota[]>();
+    for (const usage of myUsage ?? []) {
+      const provider = usage.provider === "claude" ? "anthropic" : "openai";
+      const summary = mySubscriptions?.subscriptions.find((sub) => sub.provider === usage.provider);
+      const list = map.get(provider) ?? [];
+      list.push({ accountLabel: summary?.accountLabel ?? null, windows: usage.quotaWindows, error: usage.quotaError });
+      map.set(provider, list);
+    }
+    return map;
+  }, [myUsage, mySubscriptions]);
+
   const quotaWindowsByProvider = useMemo(() => {
     const map = new Map<string, QuotaWindow[]>();
     for (const result of quotaData ?? []) {
@@ -434,7 +459,14 @@ export function Costs() {
     return map;
   }, [preset, spendData, byProvider]);
 
-  const providers = useMemo(() => Array.from(byProvider.keys()), [byProvider]);
+  // A provider gets a card when it has spend in range, live Studio limits, or one of
+  // the viewer's own subscriptions; limits matter even before the first run of the period.
+  const providers = useMemo(() => {
+    const keys = new Set(byProvider.keys());
+    for (const provider of quotaWindowsByProvider.keys()) keys.add(provider);
+    for (const provider of personalQuotasByProvider.keys()) keys.add(provider);
+    return Array.from(keys);
+  }, [byProvider, quotaWindowsByProvider, personalQuotasByProvider]);
   const billers = useMemo(() => Array.from(byBiller.keys()), [byBiller]);
 
   const effectiveProvider =
@@ -474,12 +506,12 @@ export function Costs() {
           </span>
         ),
       },
-      ...providerKeys.map((provider) => ({
+      ...providers.map((provider) => ({
         value: provider,
         label: <ProviderTabLabel provider={provider} rows={byProvider.get(provider) ?? []} />,
       })),
     ];
-  }, [byProvider]);
+  }, [byProvider, providers]);
 
   const billerTabItems = useMemo(() => {
     const billerKeys = Array.from(byBiller.keys());
@@ -583,7 +615,11 @@ export function Costs() {
             <MetricTile
               label="Inference spend"
               value={formatCents(spendData?.summary.spendCents ?? 0)}
-              subtitle={`${formatTokens(inferenceTokenTotal)} tokens across request-scoped events`}
+              subtitle={
+                (spendData?.summary.subscriptionEquivalentCents ?? 0) > 0
+                  ? `${formatTokens(inferenceTokenTotal)} tokens · ${formatCents(spendData!.summary.subscriptionEquivalentCents)} API-equivalent covered by subscriptions`
+                  : `${formatTokens(inferenceTokenTotal)} tokens across request-scoped events`
+              }
               icon={DollarSign}
             />
             <MetricTile
@@ -975,6 +1011,7 @@ export function Costs() {
                           quotaError={quotaErrorsByProvider.get(provider) ?? null}
                           quotaSource={quotaSourcesByProvider.get(provider) ?? null}
                           quotaLoading={quotaLoading}
+                          personalQuotas={personalQuotasByProvider.get(provider) ?? []}
                         />
                       ))}
                     </div>
@@ -995,6 +1032,7 @@ export function Costs() {
                       quotaError={quotaErrorsByProvider.get(provider) ?? null}
                       quotaSource={quotaSourcesByProvider.get(provider) ?? null}
                       quotaLoading={quotaLoading}
+                      personalQuotas={personalQuotasByProvider.get(provider) ?? []}
                     />
                   </TabsContent>
                 ))}

@@ -27,6 +27,8 @@ import { ApprovalDetail } from "./pages/ApprovalDetail";
 import { Costs } from "./pages/Costs";
 import { Activity } from "./pages/Activity";
 import { SearchFund } from "./pages/SearchFund";
+import { Dashboards } from "./pages/Dashboards";
+import { DashboardView } from "./pages/DashboardView";
 import { Inbox } from "./pages/Inbox";
 import { CompanySettings } from "./pages/CompanySettings";
 import { CompanyEnvironments } from "./pages/CompanyEnvironments";
@@ -60,6 +62,7 @@ import { AuthPage } from "./pages/Auth";
 import { LoginPage } from "./pages/Login";
 import { BoardClaimPage } from "./pages/BoardClaim";
 import { CliAuthPage } from "./pages/CliAuth";
+import { OAuthAuthorizePage } from "./pages/OAuthAuthorize";
 import { InviteLandingPage } from "./pages/InviteLanding";
 import { JoinRequestQueue } from "./pages/JoinRequestQueue";
 import { NotFoundPage } from "./pages/NotFound";
@@ -139,6 +142,8 @@ function boardRoutes() {
       <Route path="approvals/all" element={<Approvals />} />
       <Route path="approvals/:approvalId" element={<ApprovalDetail />} />
       <Route path="costs" element={<Costs />} />
+      <Route path="dashboards" element={<Dashboards />} />
+      <Route path="dashboards/:dashboardId" element={<DashboardView />} />
       <Route path="searchfund" element={<SearchFund />} />
       <Route path="searchfund/:tab" element={<SearchFund />} />
       <Route path="activity" element={<Activity />} />
@@ -286,6 +291,7 @@ export function App() {
         <Route path="login" element={<LoginPage />} />
         <Route path="board-claim/:token" element={<BoardClaimPage />} />
         <Route path="cli-auth/:id" element={<CliAuthPage />} />
+        <Route path="oauth/authorize" element={<OAuthAuthorizePage />} />
         <Route path="invite/:token" element={<InviteLandingPage />} />
         <Route path="tests/perf/long-thread" element={<IssueChatLongThreadPerf />} />
 

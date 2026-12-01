@@ -246,8 +246,8 @@ export function InstanceGeneralSettings() {
             <div className="space-y-1.5">
               <h2 className="text-sm font-semibold">Hold runs when the model plan quota is used up</h2>
               <p className="max-w-2xl text-sm text-muted-foreground">
-                Before starting a Claude Code agent run, check the provider plan's remaining quota (MiniMax Token
-                Plan: 5-hour and weekly windows). If a window is at or below the reserve, runs stay queued and start
+                Before starting a Claude Code agent run, check the provider plan's remaining quota (Claude subscription
+                or MiniMax Token Plan: 5-hour and weekly windows). If a window is at or below the reserve, runs stay queued and start
                 after it resets, instead of failing with "usage limit reached". Codex agents are not affected. If the
                 quota check fails, runs start as normal.
               </p>
@@ -659,11 +659,12 @@ function formatResetTime(iso: string | null) {
 function ProviderQuotaPanel({ quota }: { quota: InstanceRunSlotStatus["providerQuota"] | undefined }) {
   if (!quota) return <div className="text-sm text-muted-foreground">Checking plan quota...</div>;
   if (quota.provider === "unconfigured") {
-    return <div className="text-sm text-muted-foreground">No ANTHROPIC_BASE_URL / token configured for Claude Code, so there is no plan quota to check.</div>;
+    return <div className="text-sm text-muted-foreground">No Claude subscription token or ANTHROPIC_BASE_URL / token configured for Claude Code, so there is no plan quota to check.</div>;
   }
   if (quota.provider === "unsupported") {
     return <div className="text-sm text-muted-foreground">Claude Code points at a provider without a supported quota API. Runs are not held.</div>;
   }
+  const providerName = quota.provider === "anthropic" ? "Claude" : "MiniMax";
   return (
     <div className="space-y-3">
       <div
@@ -677,7 +678,7 @@ function ProviderQuotaPanel({ quota }: { quota: InstanceRunSlotStatus["providerQ
         )}
       >
         {quota.error
-          ? `MiniMax quota check failed (${quota.error}). Runs are not being held.`
+          ? `${providerName} quota check failed (${quota.error}). Runs are not being held.`
           : quota.holding
             ? `Holding new Claude Code runs: ${quota.reason}. Resumes ${formatResetTime(quota.resumeAt)}.`
             : !quota.enabled
@@ -689,7 +690,7 @@ function ProviderQuotaPanel({ quota }: { quota: InstanceRunSlotStatus["providerQ
           {quota.windows.map((window) => (
             <StatusBox
               key={window.key}
-              label={`MiniMax ${window.label}`}
+              label={`${providerName} ${window.label}`}
               value={`${window.remainingPercent ?? "?"}% left${window.providerExhausted ? " (used up)" : ""} · resets ${formatResetTime(window.resetsAt)}`}
             />
           ))}

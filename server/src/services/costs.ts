@@ -18,6 +18,27 @@ function sumAsNumber(column: typeof costEvents.costCents | typeof costEvents.inp
   return sql<number>`coalesce(sum(${column}), 0)::double precision`;
 }
 
+/**
+ * What a subscription run would have cost at API list prices, as the CLI
+ * reported it. usage_json.costUsd is the per-run figure for every engine (CLI
+ * and ACP); result_json fields are older fallbacks (ACP only stores a
+ * session-cumulative total there). Kept out of cost_cents so
+ * subscription usage never trips hard-stop budgets.
+ */
+const runEquivalentCostCents = sql`round(coalesce(
+  (${heartbeatRuns.usageJson} ->> 'costUsd')::numeric,
+  (${heartbeatRuns.resultJson} ->> 'total_cost_usd')::numeric,
+  (${heartbeatRuns.resultJson} ->> 'costUsd')::numeric,
+  (${heartbeatRuns.resultJson} ->> 'cost_usd')::numeric,
+  0) * 100)`;
+
+const isSubscriptionBilling = sql`${costEvents.billingType} in (${sql.join(SUBSCRIPTION_BILLING_TYPES.map((value) => sql`${value}`), sql`, `)})`;
+
+const subscriptionEquivalentCostCents = sql<number>`coalesce(sum(case when ${isSubscriptionBilling} then ${runEquivalentCostCents} else 0 end), 0)::double precision`;
+
+/** "personal" when the run used the issue owner's own subscription, else the Studio default credentials. */
+const credentialSourceExpr = sql<"studio" | "personal">`case when ${heartbeatRuns.contextSnapshot} -> 'paperclipCredentialSource' ->> 'kind' = 'user_subscription' then 'personal' else 'studio' end`;
+
 function currentUtcMonthWindow(now = new Date()) {
   const year = now.getUTCFullYear();
   const month = now.getUTCMonth();
@@ -115,11 +136,13 @@ export function costService(db: Db, budgetHooks: BudgetServiceHooks = {}) {
       if (range?.from) conditions.push(gte(costEvents.occurredAt, range.from));
       if (range?.to) conditions.push(lte(costEvents.occurredAt, range.to));
 
-      const [{ total }] = await db
+      const [{ total, subscriptionEquivalent }] = await db
         .select({
           total: sumAsNumber(costEvents.costCents),
+          subscriptionEquivalent: subscriptionEquivalentCostCents,
         })
         .from(costEvents)
+        .leftJoin(heartbeatRuns, eq(costEvents.heartbeatRunId, heartbeatRuns.id))
         .where(and(...conditions));
 
       const spendCents = Number(total);
@@ -131,6 +154,7 @@ export function costService(db: Db, budgetHooks: BudgetServiceHooks = {}) {
       return {
         companyId,
         spendCents,
+        subscriptionEquivalentCents: Number(subscriptionEquivalent),
         budgetCents: company.budgetMonthlyCents,
         utilizationPercent: Number(utilization.toFixed(2)),
       };
@@ -320,6 +344,7 @@ export function costService(db: Db, budgetHooks: BudgetServiceHooks = {}) {
           biller: costEvents.biller,
           billingType: costEvents.billingType,
           model: costEvents.model,
+          credentialSource: credentialSourceExpr,
           costCents: sumAsNumber(costEvents.costCents),
           inputTokens: sumAsNumber(costEvents.inputTokens),
           cachedInputTokens: sumAsNumber(costEvents.cachedInputTokens),
@@ -334,10 +359,12 @@ export function costService(db: Db, budgetHooks: BudgetServiceHooks = {}) {
             sql<number>`coalesce(sum(case when ${costEvents.billingType} in (${sql.join(SUBSCRIPTION_BILLING_TYPES.map((value) => sql`${value}`), sql`, `)}) then ${costEvents.inputTokens} else 0 end), 0)::double precision`,
           subscriptionOutputTokens:
             sql<number>`coalesce(sum(case when ${costEvents.billingType} in (${sql.join(SUBSCRIPTION_BILLING_TYPES.map((value) => sql`${value}`), sql`, `)}) then ${costEvents.outputTokens} else 0 end), 0)::double precision`,
+          subscriptionEquivalentCostCents,
         })
         .from(costEvents)
+        .leftJoin(heartbeatRuns, eq(costEvents.heartbeatRunId, heartbeatRuns.id))
         .where(and(...conditions))
-        .groupBy(costEvents.provider, costEvents.biller, costEvents.billingType, costEvents.model)
+        .groupBy(costEvents.provider, costEvents.biller, costEvents.billingType, costEvents.model, credentialSourceExpr)
         .orderBy(desc(sumAsNumber(costEvents.costCents)));
     },
 

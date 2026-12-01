@@ -10,13 +10,16 @@
  *    <instanceRoot>/user-ai-subscriptions/<sha256(userId)>/, mode 0700.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import type { Db } from "@paperclipai/db";
-import { userAiSubscriptions } from "@paperclipai/db";
+import { costEvents, heartbeatRuns, userAiSubscriptions } from "@paperclipai/db";
+import type { QuotaWindow } from "@paperclipai/shared";
+import { fetchClaudeQuota } from "@paperclipai/adapter-claude-local/server";
+import { fetchCodexQuota, readCodexAuthInfo } from "@paperclipai/adapter-codex-local/server";
 import { decryptValue, encryptValue } from "../lib/encryption.js";
 import { badRequest } from "../errors.js";
 import { resolvePaperclipInstanceRoot } from "../home-paths.js";
@@ -34,6 +37,21 @@ export interface UserAiSubscriptionSummary {
   lastUsedAt: string | null;
   connectedAt: string;
   updatedAt: string;
+}
+
+export interface UserAiSubscriptionUsage {
+  provider: UserAiSubscriptionProvider;
+  /** Live plan windows (5-hour, weekly, ...) read with the user's own credential. */
+  quotaWindows: QuotaWindow[];
+  quotaError: string | null;
+  /** Runs that used this subscription in the last `days` days. */
+  days: number;
+  runCount: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  /** API list-price value of those runs (null when the CLI reports no cost, e.g. Codex). */
+  equivalentCostCents: number | null;
 }
 
 export type CodexDeviceLoginState =
@@ -56,6 +74,9 @@ export const CLAUDE_STUDIO_ENV_KEYS_TO_BLANK = [
   "CLAUDE_CODE_USE_BEDROCK",
   "CLAUDE_CODE_USE_VERTEX",
 ] as const;
+
+/** Default turn cap for personal-subscription Claude runs (one run can't drain a 5-hour window). */
+export const SUBSCRIPTION_DEFAULT_MAX_TURNS = 60;
 
 export const CODEX_STUDIO_ENV_KEYS_TO_BLANK = ["OPENAI_API_KEY", "OPENAI_BASE_URL"] as const;
 
@@ -84,7 +105,9 @@ async function ensurePrivateDir(dir: string): Promise<void> {
 
 async function writePrivateFile(file: string, contents: string): Promise<void> {
   await ensurePrivateDir(path.dirname(file));
-  const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
+  // Several runs for one user can seed the same dir in the same millisecond;
+  // a pid+time suffix collided and the loser's rename hit ENOENT (setup_failed).
+  const tmp = `${file}.tmp-${process.pid}-${randomUUID()}`;
   await fs.writeFile(tmp, contents, { mode: 0o600 });
   await fs.rename(tmp, file);
 }
@@ -417,6 +440,61 @@ export function userAiSubscriptionService(db: Db) {
       await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
     },
 
+    /** Live quota windows plus recent spend for each of `userId`'s connected subscriptions. */
+    async usage(userId: string, days = 30): Promise<UserAiSubscriptionUsage[]> {
+      const rows = await db.select().from(userAiSubscriptions).where(eq(userAiSubscriptions.userId, userId));
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      return Promise.all(rows.map(async (row) => {
+        const provider = row.provider as UserAiSubscriptionProvider;
+        let quotaWindows: QuotaWindow[] = [];
+        let quotaError: string | null = null;
+        if (row.status !== "active") {
+          quotaError = row.lastError ?? "Subscription needs reconnecting";
+        } else {
+          try {
+            if (provider === "claude") {
+              quotaWindows = await fetchClaudeQuota(decryptValue(row.credentialEncrypted));
+            } else {
+              const auth = await readCodexAuthInfo(codexHome(userId));
+              if (!auth) throw new Error("no ChatGPT login on file");
+              quotaWindows = await fetchCodexQuota(auth.accessToken, auth.accountId);
+            }
+          } catch (err) {
+            quotaError = err instanceof Error ? err.message : String(err);
+          }
+        }
+        const source = sql`${heartbeatRuns.contextSnapshot} -> 'paperclipCredentialSource'`;
+        const [spend] = await db
+          .select({
+            runCount: sql<number>`count(distinct ${costEvents.heartbeatRunId})::int`,
+            inputTokens: sql<number>`coalesce(sum(${costEvents.inputTokens}), 0)::double precision`,
+            cachedInputTokens: sql<number>`coalesce(sum(${costEvents.cachedInputTokens}), 0)::double precision`,
+            outputTokens: sql<number>`coalesce(sum(${costEvents.outputTokens}), 0)::double precision`,
+            reportedRuns: sql<number>`count(coalesce(${heartbeatRuns.usageJson} ->> 'costUsd', ${heartbeatRuns.resultJson} ->> 'total_cost_usd'))::int`,
+            equivalentCostCents: sql<number>`coalesce(sum(round(coalesce((${heartbeatRuns.usageJson} ->> 'costUsd')::numeric, (${heartbeatRuns.resultJson} ->> 'total_cost_usd')::numeric, 0) * 100)), 0)::double precision`,
+          })
+          .from(costEvents)
+          .innerJoin(heartbeatRuns, eq(costEvents.heartbeatRunId, heartbeatRuns.id))
+          .where(and(
+            gte(costEvents.occurredAt, since),
+            sql`${source} ->> 'kind' = 'user_subscription'`,
+            sql`${source} ->> 'subscriptionOwnerUserId' = ${userId}`,
+            sql`${source} ->> 'provider' = ${provider}`,
+          ));
+        return {
+          provider,
+          quotaWindows,
+          quotaError,
+          days,
+          runCount: Number(spend?.runCount ?? 0),
+          inputTokens: Number(spend?.inputTokens ?? 0),
+          cachedInputTokens: Number(spend?.cachedInputTokens ?? 0),
+          outputTokens: Number(spend?.outputTokens ?? 0),
+          equivalentCostCents: Number(spend?.reportedRuns ?? 0) > 0 ? Number(spend?.equivalentCostCents ?? 0) : null,
+        };
+      }));
+    },
+
     /** Models available on `userId`'s own subscription, fetched live with their credential. */
     async listModels(userId: string, provider: UserAiSubscriptionProvider): Promise<SubscriptionModel[] | null> {
       const row = await getRow(userId, provider);
@@ -535,11 +613,67 @@ async function seedClaudeConfigDir(dir: string): Promise<void> {
   for (const key of Object.keys(env)) {
     if (key.startsWith("ANTHROPIC_") || key.startsWith("CLAUDE_CODE_USE_") || key === "API_TIMEOUT_MS") delete env[key];
   }
+  // Personal-subscription runs go straight to Anthropic, so MCP tool search
+  // works: always defer MCP tool schemas instead of "auto", which sends every
+  // tool definition upfront on large-context models (measured: ~110K tokens per
+  // turn with GitHub + Google Workspace MCP vs ~35K).
+  env.ENABLE_TOOL_SEARCH = "true";
   settings.env = env;
   delete settings.apiKeyHelper;
   await writePrivateFile(path.join(dir, "settings.json"), JSON.stringify(settings, null, 2));
   const claudeMd = await readFileOrNull(path.join(shared, "CLAUDE.md"));
   if (claudeMd !== null) await writePrivateFile(path.join(dir, "CLAUDE.md"), claudeMd);
+  await seedClaudeMcpServers(shared, dir);
+}
+
+function parseJsonObject(raw: string | null): Record<string, unknown> | null {
+  if (!raw?.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+// Claude Code keeps user-scope MCP servers in its state file, not settings.json:
+// `.claude.json` (older CLIs) or `.config.json` (2.1.3xx), inside
+// CLAUDE_CONFIG_DIR when set, otherwise `~/.claude.json`.
+function claudeStateFileCandidates(configDir: string, includeHome: boolean): string[] {
+  const files = [path.join(configDir, ".config.json"), path.join(configDir, ".claude.json")];
+  if (includeHome) files.push(path.join(os.homedir(), ".claude.json"));
+  return files;
+}
+
+/**
+ * Give personal-subscription runs the Studio's MCP servers (vector-memory,
+ * search, scraping, ...). Without this, pointing CLAUDE_CONFIG_DIR at the
+ * user's dir silently dropped every MCP the Studio had registered.
+ */
+async function seedClaudeMcpServers(sharedConfigDir: string, dir: string): Promise<void> {
+  if (path.resolve(sharedConfigDir) === path.resolve(dir)) return;
+  const mcpServers: Record<string, unknown> = {};
+  const sharedFromEnv = Boolean(process.env.CLAUDE_CONFIG_DIR?.trim());
+  for (const file of claudeStateFileCandidates(sharedConfigDir, !sharedFromEnv)) {
+    const servers = parseJsonObject(await readFileOrNull(file))?.mcpServers;
+    if (!servers || typeof servers !== "object" || Array.isArray(servers)) continue;
+    for (const [name, server] of Object.entries(servers as Record<string, unknown>)) {
+      if (!(name in mcpServers)) mcpServers[name] = server;
+    }
+  }
+  if (Object.keys(mcpServers).length === 0) return;
+
+  const targets = claudeStateFileCandidates(dir, false);
+  let wrote = false;
+  for (const file of targets) {
+    const state = parseJsonObject(await readFileOrNull(file));
+    if (!state) continue;
+    wrote = true;
+    const merged = { ...(state.mcpServers as Record<string, unknown> | undefined), ...mcpServers };
+    if (JSON.stringify(state.mcpServers) === JSON.stringify(merged)) continue;
+    await writePrivateFile(file, JSON.stringify({ ...state, mcpServers: merged }, null, 2));
+  }
+  if (!wrote) await writePrivateFile(path.join(dir, ".claude.json"), JSON.stringify({ mcpServers }, null, 2));
 }
 
 /** Copy the Studio's Codex config.toml (MCP servers, trust) so behaviour matches; auth stays the user's. */

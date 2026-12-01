@@ -25,6 +25,8 @@ export interface CostEvent {
 export interface CostSummary {
   companyId: string;
   spendCents: number;
+  /** API list-price value of subscription runs (not billed, not counted against budgets). */
+  subscriptionEquivalentCents: number;
   budgetCents: number;
   utilizationPercent: number;
 }
@@ -73,6 +75,10 @@ export interface CostByProviderModel {
   subscriptionCachedInputTokens: number;
   subscriptionInputTokens: number;
   subscriptionOutputTokens: number;
+  /** API list-price value of this row's subscription runs, as reported by the CLI. */
+  subscriptionEquivalentCostCents: number;
+  /** Studio default credentials, or a user's personal subscription. */
+  credentialSource: "studio" | "personal";
 }
 
 export interface CostByBiller {

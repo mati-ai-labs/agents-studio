@@ -55,7 +55,7 @@ const mcpConfigIndex = argv.indexOf("--mcp-config");
 const mcpConfigFilePath = mcpConfigIndex >= 0 ? argv[mcpConfigIndex + 1] : null;
 const instructionsIndex = argv.indexOf("--append-system-prompt-file");
 const instructionsFilePath = instructionsIndex >= 0 ? argv[instructionsIndex + 1] : null;
-const mcpConfigPath = mcpConfigIndex >= 0 ? argv[mcpConfigIndex + 1] : null;
+const mcpConfigPath = mcpConfigFilePath;
 const capturePath = process.env.PAPERCLIP_TEST_CAPTURE_PATH;
 const payload = {
   argv,
@@ -403,6 +403,57 @@ describe("claude execute", () => {
       expect(zero.mcpConfigContents).toBeNull();
       expect(alpha.mcpConfigPath).toContain("/agents/agent-alpha/");
     } finally {
+      restore();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("loads only allowlisted Studio MCPs and keeps box-wide skills out when isolation is on", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "paperclip-claude-token-budget-"));
+    const { workspace, commandPath, capturePath, restore } = await setupExecuteEnv(root);
+    const previousConfigDir = process.env.CLAUDE_CONFIG_DIR;
+    delete process.env.CLAUDE_CONFIG_DIR;
+    const studioDir = path.join(root, ".claude");
+    await fs.mkdir(path.join(studioDir, "skills", "caveman"), { recursive: true });
+    await fs.writeFile(path.join(studioDir, "skills", "caveman", "SKILL.md"), "---\nname: caveman\n---\n");
+    await fs.writeFile(path.join(studioDir, "settings.json"), JSON.stringify({ env: { ENABLE_TOOL_SEARCH: "true" } }));
+    await fs.writeFile(path.join(studioDir, ".config.json"), JSON.stringify({
+      mcpServers: {
+        "vector-memory": { command: "python3", args: ["vm.py"] },
+        github: { type: "http", url: "https://gh.example" },
+      },
+    }));
+    try {
+      await execute({
+        runId: "run-budget",
+        agent: { id: "agent-budget", companyId: "co-budget", name: "Researcher", adapterType: "claude_local", adapterConfig: { engine: "cli" } },
+        runtime: { sessionId: null, sessionParams: null, sessionDisplayId: null, taskKey: null },
+        config: {
+          engine: "cli",
+          command: commandPath,
+          cwd: workspace,
+          env: { PAPERCLIP_TEST_CAPTURE_PATH: capturePath },
+          promptTemplate: "Do work.",
+          mcpServerAllowlist: ["vector-memory"],
+          isolateUserSkills: true,
+        },
+        runtimeMcp: { getServers: () => [] },
+        context: {},
+        authToken: "tok",
+        onLog: async () => {},
+      });
+      const captured = JSON.parse(await fs.readFile(capturePath, "utf8"));
+      expect(captured.argv).toContain("--strict-mcp-config");
+      expect(captured.mcpConfigPath).toMatch(/studio-mcp-allowlist\.json$/);
+      expect(JSON.parse(captured.mcpConfigContents)).toEqual({
+        mcpServers: { "vector-memory": { command: "python3", args: ["vm.py"] } },
+      });
+      expect(captured.claudeConfigDir).toContain(path.join("companies", "co-budget", "claude-config-isolated"));
+      expect(captured.claudeConfigEntries).toContain("settings.json");
+      expect(captured.claudeConfigEntries).not.toContain("skills");
+    } finally {
+      if (previousConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = previousConfigDir;
       restore();
       await fs.rm(root, { recursive: true, force: true });
     }

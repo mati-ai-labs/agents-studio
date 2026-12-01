@@ -128,6 +128,7 @@ export const queryKeys = {
   },
   aiSubscriptions: {
     mine: ["ai-subscriptions", "me"] as const,
+    usage: ["ai-subscriptions", "me", "usage"] as const,
     issue: (issueId: string) => ["ai-subscriptions", "issue", issueId] as const,
   },
   sidebarPreferences: {

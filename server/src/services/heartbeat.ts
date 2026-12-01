@@ -100,6 +100,7 @@ import {
   parseSubscriptionProvider,
   providerForAdapterType,
   userAiSubscriptionService,
+  SUBSCRIPTION_DEFAULT_MAX_TURNS,
   type UserSubscriptionRunDecision,
 } from "./user-ai-subscriptions.js";
 import { resolveDefaultAgentWorkspaceDir, resolveManagedProjectWorkspaceDir } from "../home-paths.js";
@@ -6176,6 +6177,13 @@ export function heartbeatService(db: Db, options: HeartbeatServiceOptions = {}) 
     Object.assign(resolvedConfig, prepared.configPatch);
     const subscriptionModel = readNonEmptyString(issueContext.subscriptionModel);
     if (subscriptionModel) resolvedConfig.model = subscriptionModel;
+    if (provider === "claude") {
+      // Cap runaway runs on personal plans. --max-turns is a CLI-engine flag
+      // (ACP ignores it), so use the CLI lane unless the agent pins an engine.
+      const maxTurns = Number(resolvedConfig.maxTurnsPerRun);
+      if (!Number.isFinite(maxTurns) || maxTurns <= 0) resolvedConfig.maxTurnsPerRun = SUBSCRIPTION_DEFAULT_MAX_TURNS;
+      if (!readNonEmptyString(resolvedConfig.engine)) resolvedConfig.engine = "cli";
+    }
     for (const key of prepared.secretEnvKeys) secretKeys.add(key);
     context.paperclipCredentialSource = {
       kind: "user_subscription",
@@ -8259,6 +8267,7 @@ export function heartbeatService(db: Db, options: HeartbeatServiceOptions = {}) 
       budgetBlock,
       pauseHold,
       activeRoutineContinuation,
+      activeChildIssue,
     ] = await Promise.all([
       issue
         ? db
@@ -8390,6 +8399,24 @@ export function heartbeatService(db: Db, options: HeartbeatServiceOptions = {}) 
           issueId: issue.id,
         })
         : Promise.resolve(false),
+      // A parent that delegated to child issues is waiting on them; their
+      // completion wakes it (issue_children_completed), so that is a valid path.
+      issue
+        ? db
+          .select({ id: issues.id })
+          .from(issues)
+          .where(
+            and(
+              eq(issues.companyId, issue.companyId),
+              eq(issues.parentId, issue.id),
+              visibleIssueCondition(),
+              notInArray(issues.status, ["done", "cancelled"]),
+              sql`(${issues.assigneeAgentId} is not null or ${issues.assigneeUserId} is not null)`,
+            ),
+          )
+          .limit(1)
+          .then((rows) => rows[0] ?? null)
+        : Promise.resolve(null),
     ]);
 
     const decision = decideSuccessfulRunHandoff({
@@ -8407,6 +8434,7 @@ export function heartbeatService(db: Db, options: HeartbeatServiceOptions = {}) 
       hasOpenRecoveryIssue: Boolean(openRecoveryIssue),
       hasPauseHold: Boolean(pauseHold),
       hasActiveRoutineContinuation: activeRoutineContinuation,
+      hasActiveChildIssues: Boolean(activeChildIssue),
       budgetBlocked: Boolean(budgetBlock),
       idempotentWakeExists: Boolean(existingWake),
     });
@@ -11022,7 +11050,7 @@ export function heartbeatService(db: Db, options: HeartbeatServiceOptions = {}) 
   }
 
   // Provider plan quota gate (Instance Settings > General). For agents whose
-  // CLI spends a metered plan (MiniMax Token Plan today), hold queued runs
+  // CLI spends a metered plan (MiniMax Token Plan or a Claude subscription), hold queued runs
   // while a usage window is at/below the reserve, instead of starting runs
   // that will fail with 429. Fails open: if the quota check errors, runs start.
   async function getProviderQuotaGateForAgent(
@@ -11034,14 +11062,14 @@ export function heartbeatService(db: Db, options: HeartbeatServiceOptions = {}) 
     const adapterConfig = parseObject(agent.adapterConfig);
     const providerEnv = resolveClaudeProviderEnv({ agentEnv: adapterConfig.env });
     const snapshot = await getClaudeProviderQuotaSnapshot(providerEnv);
-    if (snapshot.provider !== "minimax" || snapshot.error) return null;
+    if ((snapshot.provider !== "minimax" && snapshot.provider !== "anthropic") || snapshot.error) return null;
     return decideProviderQuotaGate(snapshot, general.providerQuotaReservePercent);
   }
 
   async function getProviderQuotaStatus() {
     const general = await instanceSettings.getGeneral();
     const snapshot = await getClaudeProviderQuotaSnapshot(resolveClaudeProviderEnv());
-    const decision = snapshot.provider === "minimax" && !snapshot.error
+    const decision = (snapshot.provider === "minimax" || snapshot.provider === "anthropic") && !snapshot.error
       ? decideProviderQuotaGate(snapshot, general.providerQuotaReservePercent)
       : null;
     return {
