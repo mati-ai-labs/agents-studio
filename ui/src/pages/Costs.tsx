@@ -459,7 +459,14 @@ export function Costs() {
     return map;
   }, [preset, spendData, byProvider]);
 
-  const providers = useMemo(() => Array.from(byProvider.keys()), [byProvider]);
+  // A provider gets a card when it has spend in range, live Studio limits, or one of
+  // the viewer's own subscriptions; limits matter even before the first run of the period.
+  const providers = useMemo(() => {
+    const keys = new Set(byProvider.keys());
+    for (const provider of quotaWindowsByProvider.keys()) keys.add(provider);
+    for (const provider of personalQuotasByProvider.keys()) keys.add(provider);
+    return Array.from(keys);
+  }, [byProvider, quotaWindowsByProvider, personalQuotasByProvider]);
   const billers = useMemo(() => Array.from(byBiller.keys()), [byBiller]);
 
   const effectiveProvider =
@@ -499,12 +506,12 @@ export function Costs() {
           </span>
         ),
       },
-      ...providerKeys.map((provider) => ({
+      ...providers.map((provider) => ({
         value: provider,
         label: <ProviderTabLabel provider={provider} rows={byProvider.get(provider) ?? []} />,
       })),
     ];
-  }, [byProvider]);
+  }, [byProvider, providers]);
 
   const billerTabItems = useMemo(() => {
     const billerKeys = Array.from(byBiller.keys());
