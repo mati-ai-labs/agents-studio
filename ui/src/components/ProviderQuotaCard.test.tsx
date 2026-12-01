@@ -50,4 +50,13 @@ describe("ProviderQuotaCard subscription limits", () => {
     expect(html).toContain("15% used");
     expect(html).toContain("anthropic usage api returned 401");
   });
+
+  it("explains that an API-key Studio default has no plan limits instead of showing an error", () => {
+    const html = renderToStaticMarkup(
+      <ProviderQuotaCard {...baseProps} provider="openai" quotaSource="openai-api-key" quotaWindows={[]} />,
+    );
+    expect(html).toContain("Studio default");
+    expect(html).toContain("no 5-hour or weekly plan limits");
+    expect(html).not.toContain("no local codex auth token");
+  });
 });

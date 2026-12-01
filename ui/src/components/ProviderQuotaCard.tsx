@@ -144,7 +144,7 @@ export function ProviderQuotaCard({
   const supportsSubscriptionQuota = provider === "anthropic" || provider === "openai";
   const showSubscriptionQuotaSection =
     supportsSubscriptionQuota &&
-    (quotaLoading || quotaWindows.length > 0 || quotaError != null || personalQuotas.length > 0);
+    (quotaLoading || quotaWindows.length > 0 || quotaError != null || personalQuotas.length > 0 || quotaSource === "openai-api-key");
 
   return (
     <Card>
@@ -360,6 +360,11 @@ export function ProviderQuotaCard({
               ) : (
                 <>
                   <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Studio default</p>
+                  {quotaSource === "openai-api-key" ? (
+                    <p className="text-xs text-muted-foreground">
+                      Runs on an OpenAI API key, billed per token. API keys have no 5-hour or weekly plan limits.
+                    </p>
+                  ) : null}
                   {quotaError ? (
                     <p className="text-xs text-destructive">
                       {quotaError}

@@ -470,8 +470,8 @@ export function userAiSubscriptionService(db: Db) {
             inputTokens: sql<number>`coalesce(sum(${costEvents.inputTokens}), 0)::double precision`,
             cachedInputTokens: sql<number>`coalesce(sum(${costEvents.cachedInputTokens}), 0)::double precision`,
             outputTokens: sql<number>`coalesce(sum(${costEvents.outputTokens}), 0)::double precision`,
-            reportedRuns: sql<number>`count(${heartbeatRuns.resultJson} ->> 'total_cost_usd')::int`,
-            equivalentCostCents: sql<number>`coalesce(sum(round(coalesce((${heartbeatRuns.resultJson} ->> 'total_cost_usd')::numeric, 0) * 100)), 0)::double precision`,
+            reportedRuns: sql<number>`count(coalesce(${heartbeatRuns.usageJson} ->> 'costUsd', ${heartbeatRuns.resultJson} ->> 'total_cost_usd'))::int`,
+            equivalentCostCents: sql<number>`coalesce(sum(round(coalesce((${heartbeatRuns.usageJson} ->> 'costUsd')::numeric, (${heartbeatRuns.resultJson} ->> 'total_cost_usd')::numeric, 0) * 100)), 0)::double precision`,
           })
           .from(costEvents)
           .innerJoin(heartbeatRuns, eq(costEvents.heartbeatRunId, heartbeatRuns.id))

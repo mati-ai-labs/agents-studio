@@ -22,6 +22,7 @@ export {
   readClaudeToken,
   fetchClaudeQuota,
   probeClaudeRateLimits,
+  resetClaudeQuotaCachesForTests,
   parseClaudeRateLimitHeaders,
   type ClaudeRateLimitWindow,
   fetchClaudeCliQuota,

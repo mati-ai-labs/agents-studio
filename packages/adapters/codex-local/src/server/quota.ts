@@ -597,6 +597,19 @@ export function readCodexQuotaErrorFamily(error: unknown): CodexAuthRefreshFailu
   return classifyCodexAuthRefreshFailure({ errorMessage: message });
 }
 
+export const CODEX_USAGE_SOURCE_API_KEY = "openai-api-key";
+
+/** Codex signed in with an OpenAI API key (pay per token): no ChatGPT plan windows exist. */
+async function codexUsesApiKey(codexHome?: string): Promise<boolean> {
+  if (process.env.OPENAI_API_KEY?.trim()) return true;
+  try {
+    const raw = JSON.parse(await fs.readFile(path.join(codexHome ?? codexHomeDir(), "auth.json"), "utf8")) as Record<string, unknown>;
+    return raw.auth_mode === "apikey" || (typeof raw.OPENAI_API_KEY === "string" && raw.OPENAI_API_KEY.trim().length > 0 && !raw.tokens);
+  } catch {
+    return false;
+  }
+}
+
 export async function getQuotaWindows(): Promise<ProviderQuotaResult> {
   const errors: string[] = [];
   let rpcErrorFamily: CodexAuthRefreshFailureClass | null = null;
@@ -633,6 +646,8 @@ export async function getQuotaWindows(): Promise<ProviderQuotaResult> {
         };
       }
     }
+  } else if (await codexUsesApiKey()) {
+    return { provider: "openai", source: CODEX_USAGE_SOURCE_API_KEY, ok: true, windows: [] };
   } else {
     errors.push("no local codex auth token");
   }
