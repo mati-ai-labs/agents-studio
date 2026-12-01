@@ -1,3 +1,4 @@
+import type { QuotaWindow } from "@paperclipai/shared";
 import { api } from "./client";
 
 export type AiSubscriptionProvider = "claude" | "codex";
@@ -19,6 +20,18 @@ export type CodexDeviceLoginState =
   | { state: "succeeded"; finishedAt: string }
   | { state: "failed"; error: string; finishedAt: string };
 
+export interface AiSubscriptionUsage {
+  provider: AiSubscriptionProvider;
+  quotaWindows: QuotaWindow[];
+  quotaError: string | null;
+  days: number;
+  runCount: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  equivalentCostCents: number | null;
+}
+
 export interface MyAiSubscriptions {
   subscriptions: AiSubscriptionSummary[];
   codexDeviceLogin: CodexDeviceLoginState;
@@ -39,6 +52,7 @@ export interface IssueAiSubscription {
 
 export const aiSubscriptionsApi = {
   listMine: () => api.get<MyAiSubscriptions>("/me/ai-subscriptions"),
+  myUsage: () => api.get<AiSubscriptionUsage[]>("/me/ai-subscriptions/usage"),
   saveClaudeToken: (token: string) => api.put<AiSubscriptionSummary>("/me/ai-subscriptions/claude", { token }),
   saveCodexAuthJson: (authJson: string) =>
     api.put<AiSubscriptionSummary>("/me/ai-subscriptions/codex/auth-json", { authJson }),

@@ -138,6 +138,9 @@ function describeClaudeSubscriptionAuth(status: ClaudeAuthStatus | null): string
 }
 
 export async function readClaudeToken(): Promise<string | null> {
+  // A `claude setup-token` token passed via env (the Studio default subscription).
+  const envToken = process.env.CLAUDE_CODE_OAUTH_TOKEN?.trim();
+  if (envToken) return envToken;
   const configDir = claudeConfigDir();
   for (const filename of [".credentials.json", "credentials.json"]) {
     const token = await readClaudeTokenFromFile(path.join(configDir, filename));
@@ -209,6 +212,84 @@ export async function fetchWithTimeout(url: string, init: RequestInit, ms = 8000
   }
 }
 
+export interface ClaudeRateLimitWindow {
+  key: "five_hour" | "seven_day";
+  /** 0-100 */
+  usedPercent: number | null;
+  /** provider says requests in this window are now rejected */
+  rejected: boolean;
+  resetsAt: string | null;
+}
+
+function epochSecondsToIso(value: string | null): string | null {
+  const n = Number(value);
+  return value && Number.isFinite(n) && n > 0 ? new Date(n * 1000).toISOString() : null;
+}
+
+/** Read `anthropic-ratelimit-unified-{5h,7d}-*` headers from a Messages response. */
+export function parseClaudeRateLimitHeaders(headers: Headers): ClaudeRateLimitWindow[] {
+  const windows: ClaudeRateLimitWindow[] = [];
+  for (const [key, prefix] of [["five_hour", "5h"], ["seven_day", "7d"]] as const) {
+    const utilization = headers.get(`anthropic-ratelimit-unified-${prefix}-utilization`);
+    const status = headers.get(`anthropic-ratelimit-unified-${prefix}-status`);
+    if (utilization === null && status === null) continue;
+    windows.push({
+      key,
+      // Always a fraction here (1.0 = used up), unlike the usage api's mixed scale.
+      usedPercent: utilization === null || !Number.isFinite(Number(utilization))
+        ? null
+        : Math.min(100, Math.max(0, Math.round(Number(utilization) * 100))),
+      rejected: status === "rejected",
+      resetsAt: epochSecondsToIso(headers.get(`anthropic-ratelimit-unified-${prefix}-reset`)),
+    });
+  }
+  return windows;
+}
+
+const RATE_LIMIT_PROBE_TTL_MS = 60_000;
+const rateLimitProbeCache = new Map<string, { expiresAt: number; windows: ClaudeRateLimitWindow[] }>();
+
+/**
+ * Smallest possible Messages call (1 output token on Haiku) to read the
+ * subscription's unified rate-limit headers. Cached per token for a minute so
+ * page polls and the run gate don't each spend a request.
+ */
+export async function probeClaudeRateLimits(token: string): Promise<ClaudeRateLimitWindow[]> {
+  const cached = rateLimitProbeCache.get(token);
+  if (cached && cached.expiresAt > Date.now()) return cached.windows;
+  const resp = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "anthropic-beta": "oauth-2025-04-20",
+      "anthropic-version": "2023-06-01",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "claude-haiku-4-5",
+      max_tokens: 1,
+      system: "You are Claude Code, Anthropic's official CLI for Claude.",
+      messages: [{ role: "user", content: "." }],
+    }),
+  });
+  const windows = parseClaudeRateLimitHeaders(resp.headers);
+  // A 429 still carries the headers (that's the "limit reached" case we want to show).
+  if (windows.length === 0) throw new Error(`anthropic messages api returned ${resp.status} without rate-limit headers`);
+  rateLimitProbeCache.set(token, { expiresAt: Date.now() + RATE_LIMIT_PROBE_TTL_MS, windows });
+  return windows;
+}
+
+async function fetchClaudeQuotaFromRateLimitHeaders(token: string): Promise<QuotaWindow[]> {
+  const windows = await probeClaudeRateLimits(token);
+  return windows.map((w) => ({
+    label: w.key === "five_hour" ? "Current session" : "Current week (all models)",
+    usedPercent: w.rejected ? 100 : w.usedPercent,
+    resetsAt: w.resetsAt,
+    valueLabel: null,
+    detail: w.rejected ? "Limit reached" : null,
+  }));
+}
+
 export async function fetchClaudeQuota(token: string): Promise<QuotaWindow[]> {
   const resp = await fetchWithTimeout("https://api.anthropic.com/api/oauth/usage", {
     headers: {
@@ -216,6 +297,9 @@ export async function fetchClaudeQuota(token: string): Promise<QuotaWindow[]> {
       "anthropic-beta": "oauth-2025-04-20",
     },
   });
+  // `claude setup-token` tokens only carry user:inference, so the usage api
+  // refuses them; the same numbers ride on every Messages response's headers.
+  if (resp.status === 403) return fetchClaudeQuotaFromRateLimitHeaders(token);
   if (!resp.ok) throw new Error(`anthropic usage api returned ${resp.status}`);
   const body = (await resp.json()) as AnthropicUsageResponse;
   const windows: QuotaWindow[] = [];

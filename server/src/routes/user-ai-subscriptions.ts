@@ -45,6 +45,12 @@ export function userAiSubscriptionRoutes(db: Db) {
     });
   });
 
+  router.get("/me/ai-subscriptions/usage", async (req, res) => {
+    const userId = requireBoardUserId(req, res);
+    if (!userId) return;
+    res.json(await svc.usage(userId));
+  });
+
   router.put("/me/ai-subscriptions/claude", async (req, res) => {
     const userId = requireBoardUserId(req, res);
     if (!userId) return;

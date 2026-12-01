@@ -49,7 +49,7 @@ export interface ProviderQuotaWindowStatus {
 export interface ProviderQuotaStatus {
   enabled: boolean;
   reservePercent: number;
-  provider: "minimax" | "unsupported" | "unconfigured";
+  provider: "minimax" | "anthropic" | "unsupported" | "unconfigured";
   checkedAt: string;
   error: string | null;
   windows: ProviderQuotaWindowStatus[];

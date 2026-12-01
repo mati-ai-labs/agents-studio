@@ -11050,7 +11050,7 @@ export function heartbeatService(db: Db, options: HeartbeatServiceOptions = {}) 
   }
 
   // Provider plan quota gate (Instance Settings > General). For agents whose
-  // CLI spends a metered plan (MiniMax Token Plan today), hold queued runs
+  // CLI spends a metered plan (MiniMax Token Plan or a Claude subscription), hold queued runs
   // while a usage window is at/below the reserve, instead of starting runs
   // that will fail with 429. Fails open: if the quota check errors, runs start.
   async function getProviderQuotaGateForAgent(
@@ -11062,14 +11062,14 @@ export function heartbeatService(db: Db, options: HeartbeatServiceOptions = {}) 
     const adapterConfig = parseObject(agent.adapterConfig);
     const providerEnv = resolveClaudeProviderEnv({ agentEnv: adapterConfig.env });
     const snapshot = await getClaudeProviderQuotaSnapshot(providerEnv);
-    if (snapshot.provider !== "minimax" || snapshot.error) return null;
+    if ((snapshot.provider !== "minimax" && snapshot.provider !== "anthropic") || snapshot.error) return null;
     return decideProviderQuotaGate(snapshot, general.providerQuotaReservePercent);
   }
 
   async function getProviderQuotaStatus() {
     const general = await instanceSettings.getGeneral();
     const snapshot = await getClaudeProviderQuotaSnapshot(resolveClaudeProviderEnv());
-    const decision = snapshot.provider === "minimax" && !snapshot.error
+    const decision = (snapshot.provider === "minimax" || snapshot.provider === "anthropic") && !snapshot.error
       ? decideProviderQuotaGate(snapshot, general.providerQuotaReservePercent)
       : null;
     return {

@@ -583,7 +583,11 @@ export function Costs() {
             <MetricTile
               label="Inference spend"
               value={formatCents(spendData?.summary.spendCents ?? 0)}
-              subtitle={`${formatTokens(inferenceTokenTotal)} tokens across request-scoped events`}
+              subtitle={
+                (spendData?.summary.subscriptionEquivalentCents ?? 0) > 0
+                  ? `${formatTokens(inferenceTokenTotal)} tokens · ${formatCents(spendData!.summary.subscriptionEquivalentCents)} API-equivalent covered by subscriptions`
+                  : `${formatTokens(inferenceTokenTotal)} tokens across request-scoped events`
+              }
               icon={DollarSign}
             />
             <MetricTile
