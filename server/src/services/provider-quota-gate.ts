@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { probeClaudeRateLimits, type ClaudeRateLimitWindow } from "@paperclipai/adapter-claude-local/server";
 import { logger } from "../middleware/logger.js";
 
 /**
@@ -15,8 +16,10 @@ import { logger } from "../middleware/logger.js";
  * plan's remaining quota so the scheduler can keep runs queued until the
  * window resets.
  *
- * Supported today: MiniMax Token Plan (GET {origin}/v1/token_plan/remains).
- * Any other provider reports "unsupported" and never blocks.
+ * Supported today: MiniMax Token Plan (GET {origin}/v1/token_plan/remains) and
+ * a Claude subscription token (CLAUDE_CODE_OAUTH_TOKEN, no base URL), read from
+ * Anthropic's unified rate-limit headers. Any other provider reports
+ * "unsupported" and never blocks.
  */
 
 export type ProviderQuotaWindowKey = "five_hour" | "weekly";
@@ -33,7 +36,7 @@ export interface ProviderQuotaWindow {
 }
 
 export interface ProviderQuotaSnapshot {
-  provider: "minimax" | "unsupported" | "unconfigured";
+  provider: "minimax" | "anthropic" | "unsupported" | "unconfigured";
   baseUrl: string | null;
   checkedAt: string;
   windows: ProviderQuotaWindow[];
@@ -51,6 +54,8 @@ export interface ProviderQuotaGateDecision {
 export interface ClaudeProviderEnv {
   baseUrl: string | null;
   token: string | null;
+  /** Claude subscription token (`claude setup-token`); used only when no base URL routes elsewhere. */
+  oauthToken?: string | null;
 }
 
 const MINIMAX_HOST_RE = /(^|\.)minimaxi?\.(io|com)$/i;
@@ -106,7 +111,17 @@ export function resolveClaudeProviderEnv(input: {
   return {
     baseUrl: pick("ANTHROPIC_BASE_URL"),
     token: pick("ANTHROPIC_AUTH_TOKEN") ?? pick("ANTHROPIC_API_KEY"),
+    oauthToken: pick("CLAUDE_CODE_OAUTH_TOKEN"),
   };
+}
+
+function isAnthropicBaseUrl(baseUrl: string | null | undefined) {
+  if (!baseUrl) return true;
+  try {
+    return new URL(baseUrl).hostname === "api.anthropic.com";
+  } catch {
+    return false;
+  }
 }
 
 export function isMinimaxBaseUrl(baseUrl: string | null | undefined) {
@@ -242,10 +257,37 @@ async function fetchMinimaxSnapshot(
   }
 }
 
+async function fetchAnthropicSnapshot(
+  oauthToken: string,
+  probe: (token: string) => Promise<ClaudeRateLimitWindow[]>,
+  now: () => Date,
+): Promise<ProviderQuotaSnapshot> {
+  const checkedAt = now();
+  try {
+    const windows = (await probe(oauthToken)).map((w): ProviderQuotaWindow => ({
+      key: w.key === "five_hour" ? "five_hour" : "weekly",
+      label: w.key === "five_hour" ? "5-hour window" : "Weekly window",
+      remainingPercent: w.usedPercent === null ? null : Math.max(0, 100 - w.usedPercent),
+      providerExhausted: w.rejected,
+      resetsAt: w.resetsAt && Date.parse(w.resetsAt) > checkedAt.getTime() ? w.resetsAt : null,
+    }));
+    return { provider: "anthropic", baseUrl: null, checkedAt: checkedAt.toISOString(), windows, error: null };
+  } catch (err) {
+    return {
+      provider: "anthropic",
+      baseUrl: null,
+      checkedAt: checkedAt.toISOString(),
+      windows: [],
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 export interface ProviderQuotaGateOptions {
   fetchImpl?: FetchLike;
   now?: () => Date;
   ttlMs?: number;
+  probeAnthropic?: (token: string) => Promise<ClaudeRateLimitWindow[]>;
 }
 
 /**
@@ -258,14 +300,18 @@ export async function getClaudeProviderQuotaSnapshot(
   options: ProviderQuotaGateOptions = {},
 ): Promise<ProviderQuotaSnapshot> {
   const now = options.now ?? (() => new Date());
-  if (!providerEnv.baseUrl || !providerEnv.token) {
+  // A subscription token with no base URL (or Anthropic's own) talks to Claude directly.
+  const anthropicDirect = isAnthropicBaseUrl(providerEnv.baseUrl) && Boolean(providerEnv.oauthToken) && !providerEnv.token;
+  if (!anthropicDirect && (!providerEnv.baseUrl || !providerEnv.token)) {
     return { provider: "unconfigured", baseUrl: providerEnv.baseUrl, checkedAt: now().toISOString(), windows: [], error: null };
   }
-  if (!isMinimaxBaseUrl(providerEnv.baseUrl)) {
+  if (!anthropicDirect && !isMinimaxBaseUrl(providerEnv.baseUrl)) {
     return { provider: "unsupported", baseUrl: providerEnv.baseUrl, checkedAt: now().toISOString(), windows: [], error: null };
   }
 
-  const cacheKey = createHash("sha256").update(`${providerEnv.baseUrl}\n${providerEnv.token}`).digest("hex");
+  const cacheKey = createHash("sha256")
+    .update(anthropicDirect ? `anthropic\n${providerEnv.oauthToken}` : `${providerEnv.baseUrl}\n${providerEnv.token}`)
+    .digest("hex");
   const cached = snapshotCache.get(cacheKey);
   if (cached && cached.expiresAtMs > now().getTime()) return cached.snapshot;
 
@@ -273,7 +319,9 @@ export async function getClaudeProviderQuotaSnapshot(
   if (pending) return pending;
 
   const ttlMs = options.ttlMs ?? DEFAULT_TTL_MS;
-  const request = fetchMinimaxSnapshot(providerEnv, options.fetchImpl ?? fetch, now)
+  const request = (anthropicDirect
+    ? fetchAnthropicSnapshot(providerEnv.oauthToken!, options.probeAnthropic ?? probeClaudeRateLimits, now)
+    : fetchMinimaxSnapshot(providerEnv, options.fetchImpl ?? fetch, now))
     .then((snapshot) => {
       const nowMs = now().getTime();
       let expiresAtMs = nowMs + ttlMs;

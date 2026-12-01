@@ -117,13 +117,14 @@ describe("resolveClaudeProviderEnv", () => {
     expect(resolveClaudeProviderEnv({ processEnv, settingsEnv: {} })).toEqual({
       baseUrl: "https://proc.example",
       token: "proc",
+      oauthToken: null,
     });
     expect(
       resolveClaudeProviderEnv({
         processEnv,
         settingsEnv: { ANTHROPIC_BASE_URL: "https://api.minimax.io/anthropic", ANTHROPIC_AUTH_TOKEN: "settings" },
       }),
-    ).toEqual({ baseUrl: "https://api.minimax.io/anthropic", token: "settings" });
+    ).toEqual({ baseUrl: "https://api.minimax.io/anthropic", token: "settings", oauthToken: null });
     expect(
       resolveClaudeProviderEnv({
         processEnv,
@@ -180,5 +181,54 @@ describe("getClaudeProviderQuotaSnapshot", () => {
     expect((await getClaudeProviderQuotaSnapshot({ baseUrl: null, token: null }, { fetchImpl })).provider)
       .toBe("unconfigured");
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("Claude subscription quota (CLAUDE_CODE_OAUTH_TOKEN)", () => {
+  afterEach(() => clearProviderQuotaCache());
+
+  it("reads the subscription token when no base URL routes elsewhere", () => {
+    expect(
+      resolveClaudeProviderEnv({ processEnv: { CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-x" }, settingsEnv: {} }),
+    ).toEqual({ baseUrl: null, token: null, oauthToken: "sk-ant-oat01-x" });
+  });
+
+  it("maps unified rate-limit windows to remaining percent and holds when rejected", async () => {
+    const now = () => new Date("2026-12-01T10:00:00Z");
+    const probeAnthropic = vi.fn().mockResolvedValue([
+      { key: "five_hour", usedPercent: 100, rejected: true, resetsAt: "2026-12-01T12:00:00.000Z" },
+      { key: "seven_day", usedPercent: 40, rejected: false, resetsAt: "2026-12-05T00:00:00.000Z" },
+    ]);
+    const snapshot = await getClaudeProviderQuotaSnapshot(
+      { baseUrl: null, token: null, oauthToken: "sk-ant-oat01-x" },
+      { now, probeAnthropic },
+    );
+    expect(snapshot.provider).toBe("anthropic");
+    expect(snapshot.windows.map((w) => [w.key, w.remainingPercent, w.providerExhausted])).toEqual([
+      ["five_hour", 0, true],
+      ["weekly", 60, false],
+    ]);
+    const decision = decideProviderQuotaGate(snapshot, 5);
+    expect(decision.blocked).toBe(true);
+    expect(decision.resumeAt).toBe("2026-12-01T12:00:00.000Z");
+  });
+
+  it("treats an explicit api.anthropic.com base URL like no base URL", async () => {
+    const probeAnthropic = vi.fn().mockResolvedValue([]);
+    const snapshot = await getClaudeProviderQuotaSnapshot(
+      { baseUrl: "https://api.anthropic.com", token: null, oauthToken: "sk-ant-oat01-y" },
+      { probeAnthropic },
+    );
+    expect(snapshot.provider).toBe("anthropic");
+    expect(probeAnthropic).toHaveBeenCalledWith("sk-ant-oat01-y");
+  });
+
+  it("ignores the subscription token when a base URL points at another provider", async () => {
+    const snapshot = await getClaudeProviderQuotaSnapshot({
+      baseUrl: "https://proxy.example",
+      token: "k",
+      oauthToken: "sk-ant-oat01-x",
+    });
+    expect(snapshot.provider).toBe("unsupported");
   });
 });
