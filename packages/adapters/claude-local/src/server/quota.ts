@@ -290,16 +290,42 @@ async function fetchClaudeQuotaFromRateLimitHeaders(token: string): Promise<Quot
   }));
 }
 
+const USAGE_API_SCOPE_SKIP_MS = 6 * 60 * 60 * 1000;
+const USAGE_API_RATE_LIMIT_DEFAULT_SKIP_MS = 15 * 60 * 1000;
+/** Tokens the usage api recently refused (no user:profile scope, or rate limited), and until when. */
+const usageApiSkipUntil = new Map<string, number>();
+
+export function resetClaudeRateLimitProbeCacheForTests() {
+  rateLimitProbeCache.clear();
+}
+
+export function resetClaudeQuotaCachesForTests() {
+  usageApiSkipUntil.clear();
+  rateLimitProbeCache.clear();
+}
+
 export async function fetchClaudeQuota(token: string): Promise<QuotaWindow[]> {
+  // `claude setup-token` tokens only carry user:inference, so the usage api
+  // refuses them (403), and polling it anyway gets the host rate limited (429).
+  // The same numbers ride on every Messages response's headers, so after one
+  // refusal go straight to the header probe instead of asking again.
+  const skipUntil = usageApiSkipUntil.get(token);
+  if (skipUntil && skipUntil > Date.now()) return fetchClaudeQuotaFromRateLimitHeaders(token);
+
   const resp = await fetchWithTimeout("https://api.anthropic.com/api/oauth/usage", {
     headers: {
       Authorization: `Bearer ${token}`,
       "anthropic-beta": "oauth-2025-04-20",
     },
   });
-  // `claude setup-token` tokens only carry user:inference, so the usage api
-  // refuses them; the same numbers ride on every Messages response's headers.
-  if (resp.status === 403) return fetchClaudeQuotaFromRateLimitHeaders(token);
+  if (resp.status === 403 || resp.status === 429) {
+    const retryAfterSec = Number(resp.headers.get("retry-after"));
+    const skipMs = resp.status === 403
+      ? USAGE_API_SCOPE_SKIP_MS
+      : Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec * 1000 : USAGE_API_RATE_LIMIT_DEFAULT_SKIP_MS;
+    usageApiSkipUntil.set(token, Date.now() + skipMs);
+    return fetchClaudeQuotaFromRateLimitHeaders(token);
+  }
   if (!resp.ok) throw new Error(`anthropic usage api returned ${resp.status}`);
   const body = (await resp.json()) as AnthropicUsageResponse;
   const windows: QuotaWindow[] = [];
