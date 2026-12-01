@@ -5,6 +5,10 @@ interface ClaudeSubscriptionPanelProps {
   windows: QuotaWindow[];
   source?: string | null;
   error?: string | null;
+  /** Whose subscription this is, e.g. "Studio default" or "Your personal subscription". */
+  owner?: string | null;
+  /** Account the credential belongs to, when known. */
+  accountLabel?: string | null;
 }
 
 const WINDOW_ORDER = [
@@ -55,6 +59,8 @@ export function ClaudeSubscriptionPanel({
   windows,
   source = null,
   error = null,
+  owner = null,
+  accountLabel = null,
 }: ClaudeSubscriptionPanelProps) {
   const ordered = orderedWindows(windows);
 
@@ -63,10 +69,10 @@ export function ClaudeSubscriptionPanel({
       <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
         <div className="min-w-0">
           <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-            Anthropic subscription
+            {owner ? `${owner} · ` : ""}Anthropic subscription
           </div>
           <div className="mt-1 text-sm text-muted-foreground">
-            Live Claude quota windows.
+            {accountLabel ? `${accountLabel} · ` : ""}Live Claude quota windows.
           </div>
         </div>
         {source ? (
