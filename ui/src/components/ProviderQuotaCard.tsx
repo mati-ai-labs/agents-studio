@@ -13,6 +13,12 @@ import {
   quotaSourceDisplayName,
 } from "@/lib/utils";
 
+export interface PersonalSubscriptionQuota {
+  accountLabel: string | null;
+  windows: QuotaWindow[];
+  error: string | null;
+}
+
 // ordered display labels for rolling-window rows
 const ROLLING_WINDOWS = ["5h", "24h", "7d"] as const;
 
@@ -33,6 +39,8 @@ interface ProviderQuotaCardProps {
   quotaError?: string | null;
   quotaSource?: string | null;
   quotaLoading?: boolean;
+  /** the signed-in user's own subscriptions for this provider */
+  personalQuotas?: PersonalSubscriptionQuota[];
 }
 
 export function ProviderQuotaCard({
@@ -47,6 +55,7 @@ export function ProviderQuotaCard({
   quotaError = null,
   quotaSource = null,
   quotaLoading = false,
+  personalQuotas = [],
 }: ProviderQuotaCardProps) {
   // single-pass aggregation over rows — memoized so the 8 derived values are not
   // recomputed on every parent render tick (providers tab polls every 30s, and each
@@ -134,7 +143,8 @@ export function ProviderQuotaCard({
   const isCodexQuotaPanel = provider === "openai" && quotaSource?.startsWith("codex-");
   const supportsSubscriptionQuota = provider === "anthropic" || provider === "openai";
   const showSubscriptionQuotaSection =
-    supportsSubscriptionQuota && (quotaLoading || quotaWindows.length > 0 || quotaError != null);
+    supportsSubscriptionQuota &&
+    (quotaLoading || quotaWindows.length > 0 || quotaError != null || personalQuotas.length > 0);
 
   return (
     <Card>
@@ -333,7 +343,7 @@ export function ProviderQuotaCard({
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-3">
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                  Subscription quota
+                  Subscription limits
                 </p>
                 {quotaSource && !isClaudeQuotaPanel && !isCodexQuotaPanel ? (
                   <span className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
@@ -344,11 +354,12 @@ export function ProviderQuotaCard({
               {quotaLoading ? (
                 <QuotaPanelSkeleton />
               ) : isClaudeQuotaPanel ? (
-                <ClaudeSubscriptionPanel windows={quotaWindows} source={quotaSource} error={quotaError} />
+                <ClaudeSubscriptionPanel windows={quotaWindows} source={quotaSource} error={quotaError} owner="Studio default" />
               ) : isCodexQuotaPanel ? (
-                <CodexSubscriptionPanel windows={quotaWindows} source={quotaSource} error={quotaError} />
+                <CodexSubscriptionPanel windows={quotaWindows} source={quotaSource} error={quotaError} owner="Studio default" />
               ) : (
                 <>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Studio default</p>
                   {quotaError ? (
                     <p className="text-xs text-destructive">
                       {quotaError}
@@ -397,6 +408,25 @@ export function ProviderQuotaCard({
                     })}
                   </div>
                 </>
+              )}
+              {personalQuotas.map((personal, index) =>
+                provider === "anthropic" ? (
+                  <ClaudeSubscriptionPanel
+                    key={`personal-${index}`}
+                    windows={personal.windows}
+                    error={personal.error}
+                    owner="Your personal subscription"
+                    accountLabel={personal.accountLabel}
+                  />
+                ) : (
+                  <CodexSubscriptionPanel
+                    key={`personal-${index}`}
+                    windows={personal.windows}
+                    error={personal.error}
+                    owner="Your personal subscription"
+                    accountLabel={personal.accountLabel}
+                  />
+                ),
               )}
             </div>
           </>
