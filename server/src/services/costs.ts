@@ -20,10 +20,13 @@ function sumAsNumber(column: typeof costEvents.costCents | typeof costEvents.inp
 
 /**
  * What a subscription run would have cost at API list prices, as the CLI
- * reported it (Claude Code's total_cost_usd). Kept out of cost_cents so
+ * reported it. usage_json.costUsd is the per-run figure for every engine (CLI
+ * and ACP); result_json fields are older fallbacks (ACP only stores a
+ * session-cumulative total there). Kept out of cost_cents so
  * subscription usage never trips hard-stop budgets.
  */
 const runEquivalentCostCents = sql`round(coalesce(
+  (${heartbeatRuns.usageJson} ->> 'costUsd')::numeric,
   (${heartbeatRuns.resultJson} ->> 'total_cost_usd')::numeric,
   (${heartbeatRuns.resultJson} ->> 'costUsd')::numeric,
   (${heartbeatRuns.resultJson} ->> 'cost_usd')::numeric,
