@@ -18,8 +18,9 @@ import {
 import { validate } from "../middleware/validate.js";
 import { assertBoard, assertCompanyAccess, getAccessibleResource } from "./authz.js";
 import { logActivity, secretService } from "../services/index.js";
+import { normalizeSecretKey } from "../services/secrets.js";
 import { getConfiguredSecretProvider } from "../secrets/configured-provider.js";
-import { forbidden, unauthorized } from "../errors.js";
+import { forbidden, notFound, unauthorized } from "../errors.js";
 
 function assertSecretDefinitionAdmin(req: Parameters<typeof assertBoard>[0], companyId: string) {
   assertBoard(req);
@@ -97,16 +98,18 @@ export function secretRoutes(db: Db) {
   router.post("/agents/me/secrets/:key/value", async (req, res) => {
     const context = agentSecretContext(req);
     const available = await svc.listAgentSecretAccess(context.companyId, context);
-    const secret = available.find((entry) => entry.key === req.params.key);
-    const unresolvedSecret = secret ? null : await svc.getByKey(context.companyId, req.params.key);
-    if (!secret && !unresolvedSecret) throw forbidden("Secret access is not granted for this agent");
+    // Keys are stored normalized (lowercase), but agents usually ask by the env var name they see.
+    const key = normalizeSecretKey(req.params.key);
+    const secret = available.find((entry) => entry.key === key);
+    const unresolvedSecret = secret ? null : await svc.getByKey(context.companyId, key);
+    if (!secret && !unresolvedSecret) throw notFound(`No company secret named "${req.params.key}"`);
     const resolution = await svc.resolveSecretValueForAgentAccess(
       context.companyId,
       secret?.secretId ?? unresolvedSecret!.id,
       secret?.versionSelector ?? "latest",
       {
         ...context,
-        configPath: secret?.configPath ?? `access.${req.params.key}`,
+        configPath: secret?.configPath ?? `access.${key}`,
         bindingId: secret?.bindingId ?? null,
         issueId: null,
         registerForRedaction: () => undefined,
