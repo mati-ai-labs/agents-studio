@@ -203,6 +203,14 @@ describeEmbeddedPostgres("agent secret routes", () => {
       expect.objectContaining({ action: "secret.value.read", entityId: envSecret.id }),
     ]));
 
+    const fetchedByEnvName = await request(createApp(fixture)).post("/api/agents/me/secrets/ENV_ONLY_KEY/value");
+    expect(fetchedByEnvName.status).toBe(200);
+    expect(fetchedByEnvName.body).toEqual({ key: "env_only_key", value: "env-secret-value", version: 1 });
+
+    const missing = await request(createApp(fixture)).post("/api/agents/me/secrets/NO_SUCH_KEY/value");
+    expect(missing.status).toBe(404);
+    expect(missing.body.error).toContain("NO_SUCH_KEY");
+
     const projectFetched = await request(createApp(fixture)).post("/api/agents/me/secrets/project_key/value");
     expect(projectFetched.status).toBe(200);
     expect(projectFetched.body).toEqual({ key: "project_key", value: "project-secret-value", version: 1 });
