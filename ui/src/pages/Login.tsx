@@ -102,13 +102,13 @@ export function LoginPage() {
 
   return (
     <div
+      className="p-4 sm:p-6"
       style={{
-        minHeight: "100vh",
+        minHeight: "100dvh",
         background: "linear-gradient(135deg, #0F172A 0%, #1E293B 50%, #0F172A 100%)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "24px",
         fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
       }}
     >
@@ -139,9 +139,8 @@ export function LoginPage() {
       />
 
       <div
+        className="flex flex-col md:flex-row"
         style={{
-          display: "flex",
-          gap: 0,
           width: "100%",
           maxWidth: 900,
           borderRadius: 28,
@@ -151,18 +150,17 @@ export function LoginPage() {
       >
         {/* ── Left Card: Branding ── */}
         <div
+          className="px-6 py-6 md:px-12 md:py-[52px]"
           style={{
             flex: 1,
             background: "#1E293B",
-            padding: "52px 48px",
             display: "flex",
             flexDirection: "column",
             justifyContent: "center",
-            borderRadius: "28px 0 0 28px",
           }}
         >
           {/* Logo */}
-          <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 40 }}>
+          <div className="mb-4 md:mb-10" style={{ display: "flex", alignItems: "center", gap: 14 }}>
             <div
               style={{
                 width: 44,
@@ -204,23 +202,22 @@ export function LoginPage() {
           </div>
 
           <h1
+            className="text-xl md:text-[26px] mb-0 md:mb-4"
             style={{
-              fontSize: 26,
               fontWeight: 800,
               color: "#F1F5F9",
               letterSpacing: "-0.03em",
               lineHeight: 1.2,
-              marginBottom: 16,
             }}
           >
             Your AI-powered<br />
             agent workspace
           </h1>
-          <p style={{ fontSize: 14, color: "#94A3B8", lineHeight: 1.6, marginBottom: 36 }}>
+          <p className="hidden md:block" style={{ fontSize: 14, color: "#94A3B8", lineHeight: 1.6, marginBottom: 36 }}>
             Deploy autonomous agents that research, code, and execute — all while you focus on what matters.
           </p>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div className="hidden md:flex" style={{ flexDirection: "column", gap: 14 }}>
             {[
               ["🎯", "Autonomous agent pipelines"],
               ["📊", "Real-time project intelligence"],
@@ -236,17 +233,16 @@ export function LoginPage() {
 
         {/* ── Right Card: Login Form ── */}
         <div
+          className="px-6 py-7 md:px-12 md:py-[52px]"
           style={{
             flex: 1,
             background: "#FFFFFF",
-            padding: "52px 48px",
             display: "flex",
             flexDirection: "column",
             justifyContent: "center",
-            borderRadius: "0 28px 28px 0",
           }}
         >
-          <div style={{ marginBottom: 32 }}>
+          <div className="mb-6 md:mb-8">
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
               <Lock size={16} color="#6366F1" />
               <span
@@ -329,7 +325,7 @@ export function LoginPage() {
                     padding: "11px 14px",
                     borderRadius: 10,
                     border: "1.5px solid #E2E8F0",
-                    fontSize: 14,
+                    fontSize: 16,
                     color: "#0F172A",
                     outline: "none",
                     transition: "border-color 0.15s",
@@ -365,7 +361,7 @@ export function LoginPage() {
                   padding: "11px 14px",
                   borderRadius: 10,
                   border: "1.5px solid #E2E8F0",
-                  fontSize: 14,
+                  fontSize: 16,
                   color: "#0F172A",
                   outline: "none",
                   transition: "border-color 0.15s",
@@ -400,7 +396,7 @@ export function LoginPage() {
                     padding: "11px 42px 11px 14px",
                     borderRadius: 10,
                     border: "1.5px solid #E2E8F0",
-                    fontSize: 14,
+                    fontSize: 16,
                     color: "#0F172A",
                     outline: "none",
                     transition: "border-color 0.15s",
@@ -454,7 +450,7 @@ export function LoginPage() {
                     padding: "11px 14px",
                     borderRadius: 10,
                     border: "1.5px solid #E2E8F0",
-                    fontSize: 14,
+                    fontSize: 16,
                     color: "#0F172A",
                     outline: "none",
                     transition: "border-color 0.15s",

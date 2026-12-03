@@ -3807,7 +3807,7 @@ export function IssueDetail() {
       <Separator />
 
       <Tabs value={detailTab} onValueChange={setDetailTab} className="space-y-3">
-        <TabsList variant="line" className="w-full justify-start gap-1">
+        <TabsList variant="line" className="w-full justify-start gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
           <TabsTrigger value="chat" className="gap-1.5">
             <MessageSquare className="h-3.5 w-3.5" />
             Chat
@@ -3928,7 +3928,18 @@ export function IssueDetail() {
         </TabsContent>
 
         <TabsContent value="output">
-          {/* Output artifacts are shown in the right Properties panel when this tab is active. */}
+          {/* On desktop the output shows in the right panel while this tab is active. That
+              panel is hidden below md, so on phones render the same panel inline here. */}
+          {isMobile ? (
+            <IssueOutputPanel
+              issue={panelIssue ?? issue}
+              childIssues={panelChildIssues}
+              attachments={attachmentList}
+              isLoading={attachmentsLoading}
+              onImageClick={handleChatImageClick}
+              onUpdate={handleIssuePropertiesUpdate}
+            />
+          ) : null}
         </TabsContent>
 
         {activePluginTab && (
