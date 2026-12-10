@@ -9,7 +9,7 @@ import {
   readSearchfundConfig,
   tokensMatch,
 } from "../services/searchfund.js";
-import { canViewSearchfund } from "../routes/searchfund.js";
+import { canReadSearchfund, canViewSearchfund } from "../routes/searchfund.js";
 
 describe("searchfund taxonomy sync", () => {
   const headers = [
@@ -85,6 +85,21 @@ describe("searchfund access", () => {
 
   it("never admits agents", () => {
     expect(canViewSearchfund({ actor: { type: "agent" } } as unknown as Request, null)).toBe(false);
+  });
+
+  it("lets agents read but never write", () => {
+    const agent = (method: string) => ({ method, actor: { type: "agent", companyId: "c1" } }) as unknown as Request;
+    expect(canReadSearchfund(agent("GET"), ["pat@example.com"])).toBe(true);
+    expect(canReadSearchfund(agent("HEAD"), null)).toBe(true);
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      expect(canReadSearchfund(agent(method), null)).toBe(false);
+    }
+  });
+
+  it("applies the board rules unchanged for board users", () => {
+    const allow = ["pat@example.com"];
+    expect(canReadSearchfund(board(), allow)).toBe(true);
+    expect(canReadSearchfund(board({ userEmail: "eve@example.com" }), allow)).toBe(false);
   });
 
   it("compares ingest tokens safely", () => {

@@ -19,6 +19,19 @@ export function canViewSearchfund(req: Request, allowedEmails: string[] | null) 
   return !!email && allowedEmails.includes(email);
 }
 
+/**
+ * Read access to SearchFund data. Agents of the same company may read (GET/HEAD) so pipeline
+ * agents can use niche scores; writes, runs and harvests stay board-only.
+ * Call after assertCompanyAccess, which already rejects agents from other companies.
+ */
+export function canReadSearchfund(req: Request, allowedEmails: string[] | null) {
+  if (req.actor.type === "agent") {
+    const method = typeof req.method === "string" ? req.method.toUpperCase() : "";
+    return method === "GET" || method === "HEAD";
+  }
+  return canViewSearchfund(req, allowedEmails);
+}
+
 export function searchfundRoutes(db: Db, storage: StorageService, opts: { env?: Record<string, string | undefined> } = {}) {
   const router = Router();
   const svc = searchfundService(db, storage);
@@ -28,6 +41,13 @@ export function searchfundRoutes(db: Db, storage: StorageService, opts: { env?: 
     assertCompanyAccess(req, companyId);
     assertBoard(req);
     if (!canViewSearchfund(req, config().allowedEmails)) {
+      throw forbidden("You don't have access to the SearchFund dashboard");
+    }
+  }
+
+  function assertReader(req: Request, companyId: string) {
+    assertCompanyAccess(req, companyId);
+    if (!canReadSearchfund(req, config().allowedEmails)) {
       throw forbidden("You don't have access to the SearchFund dashboard");
     }
   }
@@ -109,7 +129,7 @@ export function searchfundRoutes(db: Db, storage: StorageService, opts: { env?: 
 
   router.get("/companies/:companyId/searchfund/niches", async (req, res) => {
     const companyId = req.params.companyId as string;
-    assertViewer(req, companyId);
+    assertReader(req, companyId);
     res.json(await svc.listNiches(companyId));
   });
 
@@ -140,33 +160,33 @@ export function searchfundRoutes(db: Db, storage: StorageService, opts: { env?: 
 
   router.get("/companies/:companyId/searchfund/scores", async (req, res) => {
     const companyId = req.params.companyId as string;
-    assertViewer(req, companyId);
+    assertReader(req, companyId);
     res.json(await svc.listScores(companyId));
   });
 
   // Taxonomy_Master: columns + counters, a page of rows, and one column's filter values (all server-side).
   router.get("/companies/:companyId/searchfund/niches/columns", async (req, res) => {
     const companyId = req.params.companyId as string;
-    assertViewer(req, companyId);
+    assertReader(req, companyId);
     res.json(await svc.nicheColumns(companyId));
   });
 
   router.get("/companies/:companyId/searchfund/niches/query", async (req, res) => {
     const companyId = req.params.companyId as string;
-    assertViewer(req, companyId);
+    assertReader(req, companyId);
     res.json(await svc.queryNiches(companyId, parseTableQuery(req.query)));
   });
 
   router.get("/companies/:companyId/searchfund/niches/facets", async (req, res) => {
     const companyId = req.params.companyId as string;
-    assertViewer(req, companyId);
+    assertReader(req, companyId);
     res.json(await svc.nicheFacets(companyId, String(req.query.column ?? ""), parseTableQuery(req.query)));
   });
 
   // Scoring Model: the weights behind Taxonomy_Master's Composite Score. Saving recomputes every composite.
   router.get("/companies/:companyId/searchfund/scoring-model", async (req, res) => {
     const companyId = req.params.companyId as string;
-    assertViewer(req, companyId);
+    assertReader(req, companyId);
     res.json(await svc.getScoringModel(companyId));
   });
 
@@ -198,31 +218,31 @@ export function searchfundRoutes(db: Db, storage: StorageService, opts: { env?: 
 
   router.get("/companies/:companyId/searchfund/scoring", async (req, res) => {
     const companyId = req.params.companyId as string;
-    assertViewer(req, companyId);
+    assertReader(req, companyId);
     res.json(await svc.scoringOverview(companyId));
   });
 
   router.get("/companies/:companyId/searchfund/scoring/:table/query", async (req, res) => {
     const companyId = req.params.companyId as string;
-    assertViewer(req, companyId);
+    assertReader(req, companyId);
     res.json(await svc.queryScoring(companyId, req.params.table as string, parseTableQuery(req.query)));
   });
 
   router.get("/companies/:companyId/searchfund/scoring/:table/facets", async (req, res) => {
     const companyId = req.params.companyId as string;
-    assertViewer(req, companyId);
+    assertReader(req, companyId);
     res.json(await svc.scoringFacets(companyId, req.params.table as string, String(req.query.column ?? ""), parseTableQuery(req.query)));
   });
 
   router.get("/companies/:companyId/searchfund/runs", async (req, res) => {
     const companyId = req.params.companyId as string;
-    assertViewer(req, companyId);
+    assertReader(req, companyId);
     res.json(await svc.listRuns(companyId));
   });
 
   router.get("/companies/:companyId/searchfund/files", async (req, res) => {
     const companyId = req.params.companyId as string;
-    assertViewer(req, companyId);
+    assertReader(req, companyId);
     res.json(await svc.listFiles(companyId));
   });
 
@@ -242,19 +262,19 @@ export function searchfundRoutes(db: Db, storage: StorageService, opts: { env?: 
 
   router.get("/companies/:companyId/searchfund/runs/:issue/layers", async (req, res) => {
     const companyId = req.params.companyId as string;
-    assertViewer(req, companyId);
+    assertReader(req, companyId);
     res.json(await svc.listLayerDocs(companyId, req.params.issue as string));
   });
 
   router.get("/companies/:companyId/searchfund/workbooks", async (req, res) => {
     const companyId = req.params.companyId as string;
-    assertViewer(req, companyId);
+    assertReader(req, companyId);
     res.json(await svc.listWorkbooks(companyId));
   });
 
   router.get("/companies/:companyId/searchfund/workbooks/:workbook/tabs/:tab", async (req, res) => {
     const companyId = req.params.companyId as string;
-    assertViewer(req, companyId);
+    assertReader(req, companyId);
     res.json(await svc.getSheet(companyId, req.params.workbook as string, req.params.tab as string));
   });
 
