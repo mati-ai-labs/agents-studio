@@ -9,7 +9,7 @@ import {
   readSearchfundConfig,
   tokensMatch,
 } from "../services/searchfund.js";
-import { canReadSearchfund, canViewSearchfund } from "../routes/searchfund.js";
+import { canHarvestSearchfund, canReadSearchfund, canViewSearchfund } from "../routes/searchfund.js";
 
 describe("searchfund taxonomy sync", () => {
   const headers = [
@@ -100,6 +100,18 @@ describe("searchfund access", () => {
     const allow = ["pat@example.com"];
     expect(canReadSearchfund(board(), allow)).toBe(true);
     expect(canReadSearchfund(board({ userEmail: "eve@example.com" }), allow)).toBe(false);
+  });
+
+  it("lets agents harvest one named run, but not re-harvest everything", () => {
+    const agent = { method: "POST", actor: { type: "agent", companyId: "c1" } } as unknown as Request;
+    expect(canHarvestSearchfund(agent, ["pat@example.com"], "THE-1414")).toBe(true);
+    expect(canHarvestSearchfund(agent, null, "")).toBe(false);
+  });
+
+  it("applies the board rules unchanged when board users harvest", () => {
+    const allow = ["pat@example.com"];
+    expect(canHarvestSearchfund(board(), allow, "")).toBe(true);
+    expect(canHarvestSearchfund(board({ userEmail: "eve@example.com" }), allow, "THE-1414")).toBe(false);
   });
 
   it("compares ingest tokens safely", () => {

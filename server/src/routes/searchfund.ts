@@ -32,6 +32,16 @@ export function canReadSearchfund(req: Request, allowedEmails: string[] | null) 
   return canViewSearchfund(req, allowedEmails);
 }
 
+/**
+ * Harvesting copies a finished run's attached scoring/layer files into the company's own SearchFund
+ * data. Agents of the same company may harvest one named run (so a pipeline can file its own score);
+ * a full re-harvest stays board-only. Call after assertCompanyAccess.
+ */
+export function canHarvestSearchfund(req: Request, allowedEmails: string[] | null, issue: string) {
+  if (req.actor.type === "agent") return issue.length > 0;
+  return canViewSearchfund(req, allowedEmails);
+}
+
 export function searchfundRoutes(db: Db, storage: StorageService, opts: { env?: Record<string, string | undefined> } = {}) {
   const router = Router();
   const svc = searchfundService(db, storage);
@@ -249,8 +259,11 @@ export function searchfundRoutes(db: Db, storage: StorageService, opts: { env?: 
   // Collect run data from the runs' tasks: one run ({ issue: "SEA-123" }) or every run (the backfill).
   router.post("/companies/:companyId/searchfund/harvest", async (req, res) => {
     const companyId = req.params.companyId as string;
-    assertViewer(req, companyId);
     const issue = typeof req.body?.issue === "string" ? req.body.issue.trim() : "";
+    assertCompanyAccess(req, companyId);
+    if (!canHarvestSearchfund(req, config().allowedEmails, issue)) {
+      throw forbidden("You don't have access to the SearchFund dashboard");
+    }
     if (issue) {
       const out = await svc.harvestByIdentifier(companyId, issue);
       if (!out) throw notFound("Run task not found");
