@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { Issue } from "@paperclipai/shared";
-import { ArrowRight, ChevronRight, Webhook, X } from "lucide-react";
+import { ArrowRight, ChevronRight, Network, Webhook, X } from "lucide-react";
 import { Link } from "@/lib/router";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +13,7 @@ import { getInboxWorkItemKey } from "../lib/inbox";
 import { timeAgo } from "../lib/timeAgo";
 import { cn } from "../lib/utils";
 import {
+  isEarlierAttemptStatus,
   summarizeWorkflowRuns,
   workUpdateActivityAt,
   type WorkUpdateRun,
@@ -22,6 +23,7 @@ import {
   type WorkUpdatesView,
 } from "../lib/work-updates";
 import { deriveInitials } from "./Identity";
+import { WorkflowAgentMapDialog } from "./WorkflowAgentMapDialog";
 
 const STATUS_META: Record<WorkUpdateStatus, { label: string; chip: string; bar: string }> = {
   waiting: {
@@ -85,7 +87,33 @@ const STATUS_FILTERS: Array<{ value: WorkUpdateStatusFilter; label: string; clas
 ];
 
 /** Runs collapsed behind "Show earlier attempts" when a workflow also has other runs. */
-const isEarlierAttempt = (run: WorkUpdateRun) => run.status === "failed" || run.status === "cancelled";
+const isEarlierAttempt = (run: WorkUpdateRun) => isEarlierAttemptStatus(run.status);
+
+type AgentMapTarget = Pick<WorkUpdateWorkflow, "root" | "runs" | "status" | "latestActivityAt">;
+
+function AgentMapButton({ onClick, label = "Agent map", compact = false }: {
+  onClick: () => void;
+  label?: string;
+  compact?: boolean;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className={cn("h-8 shrink-0 gap-1.5", compact && "h-7 px-2 text-xs")}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onClick();
+      }}
+      title="Open the agent map: who was called, what each run did, and what came back"
+    >
+      <Network className="h-3.5 w-3.5" aria-hidden="true" />
+      {label}
+    </Button>
+  );
+}
 
 export function WorkUpdateStatusChip({
   status,
@@ -155,7 +183,7 @@ function AssigneeTag({ name, you = false }: { name: string; you?: boolean }) {
   );
 }
 
-function IssueLink({
+export function IssueLink({
   issue,
   issueLinkState,
   className,
@@ -208,6 +236,7 @@ export function WorkUpdatesInboxView({
 }: WorkUpdatesInboxViewProps) {
   const [selectedWorkflowKey, setSelectedWorkflowKey] = useState<string | null>(null);
   const [panelClosed, setPanelClosed] = useState(false);
+  const [agentMapTarget, setAgentMapTarget] = useState<AgentMapTarget | null>(null);
   const selectedWorkflow = useMemo(
     () => view.workflows.find((workflow) => workflow.key === selectedWorkflowKey) ?? view.workflows[0] ?? null,
     [selectedWorkflowKey, view.workflows],
@@ -294,6 +323,7 @@ export function WorkUpdatesInboxView({
                       setSelectedWorkflowKey(workflow.key);
                       setPanelClosed(false);
                     }}
+                    onOpenMap={() => setAgentMapTarget(workflow)}
                     issueLinkState={issueLinkState}
                     assigneeName={assigneeName}
                     projectName={projectName}
@@ -314,6 +344,9 @@ export function WorkUpdatesInboxView({
                         <th scope="col" className="w-[15%] border-b border-border px-3.5 py-2.5">Project</th>
                         <th scope="col" className="w-[11%] border-b border-border px-3.5 py-2.5">Status</th>
                         <th scope="col" className="w-[9%] border-b border-border px-3.5 py-2.5 text-right">When</th>
+                        <th scope="col" className="w-[1%] border-b border-border px-3.5 py-2.5">
+                          <span className="sr-only">Agent map</span>
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -340,6 +373,19 @@ export function WorkUpdatesInboxView({
                             <td className="whitespace-nowrap border-b border-border/60 px-3.5 py-3 text-right text-muted-foreground">
                               {timeAgo(new Date(workUpdateActivityAt(issue)))}
                             </td>
+                            <td className="border-b border-border/60 px-3.5 py-3">
+                              <AgentMapButton
+                                compact
+                                label="Map"
+                                onClick={() =>
+                                  setAgentMapTarget({
+                                    root: issue,
+                                    runs: [],
+                                    status,
+                                    latestActivityAt: workUpdateActivityAt(issue),
+                                  })}
+                              />
+                            </td>
                           </tr>
                         );
                       })}
@@ -358,10 +404,22 @@ export function WorkUpdatesInboxView({
               projectName={projectName}
               onClose={() => setPanelClosed(true)}
               onMarkRead={onMarkIssuesRead}
+              onOpenMap={() => setAgentMapTarget(selectedWorkflow)}
             />
           ) : null}
         </div>
       )}
+
+      <WorkflowAgentMapDialog
+        workflow={agentMapTarget}
+        open={!!agentMapTarget}
+        onOpenChange={(open) => {
+          if (!open) setAgentMapTarget(null);
+        }}
+        issueLinkState={issueLinkState}
+        assigneeName={assigneeName}
+        projectName={projectName}
+      />
     </div>
   );
 }
@@ -404,6 +462,7 @@ function WorkflowCard({
   workflow,
   selected,
   onSelect,
+  onOpenMap,
   issueLinkState,
   assigneeName,
   projectName,
@@ -411,6 +470,7 @@ function WorkflowCard({
   workflow: WorkUpdateWorkflow;
   selected: boolean;
   onSelect: () => void;
+  onOpenMap: () => void;
   issueLinkState: unknown;
   assigneeName: (issue: Pick<Issue, "assigneeAgentId" | "assigneeUserId">) => string | null;
   projectName: (projectId: string | null) => string | null;
@@ -461,6 +521,7 @@ function WorkflowCard({
             </span>
           ) : null}
           <span>Updated {timeAgo(new Date(workflow.latestActivityAt))}</span>
+          <AgentMapButton onClick={onOpenMap} />
         </div>
       </div>
 
@@ -536,6 +597,7 @@ function HandoffPanel({
   projectName,
   onClose,
   onMarkRead,
+  onOpenMap,
 }: {
   workflow: WorkUpdateWorkflow;
   issueLinkState: unknown;
@@ -543,6 +605,7 @@ function HandoffPanel({
   projectName: (projectId: string | null) => string | null;
   onClose: () => void;
   onMarkRead: (issueIds: string[]) => void;
+  onOpenMap: () => void;
 }) {
   const root = workflow.root;
   const owner = root ? assigneeName(root) : null;
@@ -621,8 +684,12 @@ function HandoffPanel({
       </ol>
 
       <div className="flex flex-wrap gap-2 border-t border-border px-5 pb-[18px] pt-3.5">
+        <Button type="button" size="sm" className="gap-1.5" onClick={onOpenMap}>
+          <Network className="h-3.5 w-3.5" aria-hidden="true" />
+          Open agent map
+        </Button>
         {root ? (
-          <Button asChild size="sm">
+          <Button asChild variant="outline" size="sm">
             <IssueLink issue={root} issueLinkState={issueLinkState}>Open task</IssueLink>
           </Button>
         ) : null}

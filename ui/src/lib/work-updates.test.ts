@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Approval, Issue } from "@paperclipai/shared";
 import type { InboxWorkItem } from "./inbox";
 import {
+  buildAgentMapLayout,
   buildWorkUpdatesView,
   filterWorkUpdatesView,
   summarizeWorkflowRuns,
@@ -142,5 +143,42 @@ describe("summarizeWorkflowRuns", () => {
     expect(
       summarizeWorkflowRuns({ waiting: 1, running: 0, failed: 2, review: 0, todo: 0, done: 1, cancelled: 0 }, 4),
     ).toBe("4 runs · 1 waiting · 2 failed · 1 done");
+  });
+});
+
+describe("buildAgentMapLayout", () => {
+  it("marks a run that follows an unfinished run as its retry", () => {
+    const root = makeIssue("root", { status: "in_progress", assigneeAgentId: "cto" });
+    const first = makeIssue("a", { parentId: "root", status: "blocked", assigneeAgentId: "be" });
+    const second = makeIssue("b", {
+      parentId: "root",
+      status: "done",
+      assigneeAgentId: "db",
+      createdAt: new Date("2026-12-02T00:00:00.000Z"),
+    });
+    const third = makeIssue("c", {
+      parentId: "root",
+      status: "done",
+      assigneeAgentId: "be",
+      createdAt: new Date("2026-12-03T00:00:00.000Z"),
+    });
+    const issueById = new Map([root, first, second, third].map((issue) => [issue.id, issue]));
+    const [workflow] = buildWorkUpdatesView([first, second, third].map(issueItem), { issueById, ...context }).workflows;
+
+    const layout = buildAgentMapLayout(workflow!);
+
+    expect(layout.rows.map((row) => [row.run.issue.id, row.retryOfPrevious])).toEqual([
+      ["a", false],
+      ["b", true],
+      ["c", false],
+    ]);
+    expect(layout.agentCount).toBe(2);
+    expect(layout.retryCount).toBe(1);
+  });
+
+  it("maps a lone task as its own single run", () => {
+    const lone = makeIssue("lone", { status: "done", assigneeAgentId: "sa" });
+    const layout = buildAgentMapLayout({ root: lone, runs: [], status: "done" });
+    expect(layout.rows.map((row) => row.run.issue.id)).toEqual(["lone"]);
   });
 });
