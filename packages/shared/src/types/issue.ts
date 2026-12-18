@@ -768,6 +768,8 @@ export interface Issue {
   originId?: string | null;
   originRunId?: string | null;
   originFingerprint?: string | null;
+  /** List responses only: for routine-execution issues, the issue whose webhook/API call started the routine run. */
+  routineCallbackIssueId?: string | null;
   requestDepth: number;
   billingCode: string | null;
   completionDestination: IssueCompletionDestination | null;

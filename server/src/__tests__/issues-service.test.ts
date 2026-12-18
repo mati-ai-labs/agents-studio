@@ -23,6 +23,8 @@ import {
   issues,
   projectWorkspaces,
   projects,
+  routineRuns,
+  routines,
   workspaceOperations,
 } from "@paperclipai/db";
 import {
@@ -309,6 +311,8 @@ describeEmbeddedPostgres("issueService.list participantAgentId", () => {
     await db.delete(issueDocuments);
     await db.delete(issueInboxArchives);
     await db.delete(activityLog);
+    await db.delete(routineRuns);
+    await db.delete(routines);
     await db.delete(issues);
     await db.delete(documents);
     await db.delete(executionWorkspaces);
@@ -992,6 +996,52 @@ describeEmbeddedPostgres("issueService.list participantAgentId", () => {
     });
 
     expect(result.map((issue) => issue.id)).toEqual([titleMatchId, descriptionMatchId]);
+  });
+
+  it("links routine-execution issues back to the issue that triggered the routine", async () => {
+    const companyId = randomUUID();
+    await db.insert(companies).values({
+      id: companyId,
+      name: "Paperclip",
+      issuePrefix: `T${companyId.replace(/-/g, "").slice(0, 6).toUpperCase()}`,
+      requireBoardApprovalForNewAgents: false,
+    });
+    const callerIssueId = randomUUID();
+    const routineIssueId = randomUUID();
+    const routineId = randomUUID();
+    const routineRunId = randomUUID();
+    await db.insert(issues).values({
+      id: callerIssueId,
+      companyId,
+      title: "Ask the research routine",
+      status: "in_progress",
+      priority: "medium",
+    });
+    await db.insert(routines).values({ id: routineId, companyId, title: "Research" });
+    await db.insert(routineRuns).values({
+      id: routineRunId,
+      companyId,
+      routineId,
+      source: "webhook",
+      status: "issue_created",
+      callbackIssueId: callerIssueId,
+    });
+    await db.insert(issues).values({
+      id: routineIssueId,
+      companyId,
+      title: "Research run",
+      status: "todo",
+      priority: "medium",
+      originKind: "routine_execution",
+      originId: routineId,
+      originRunId: routineRunId,
+    });
+
+    const result = await svc.list(companyId, { includeRoutineExecutions: true });
+    const byId = new Map(result.map((issue) => [issue.id, issue]));
+
+    expect(byId.get(routineIssueId)?.routineCallbackIssueId).toBe(callerIssueId);
+    expect(byId.get(callerIssueId)?.routineCallbackIssueId).toBeUndefined();
   });
 
   it("filters issues by whether they have a plan document", async () => {

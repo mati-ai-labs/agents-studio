@@ -148,6 +148,12 @@ import {
   type InboxWorkItemGroupBy,
 } from "../lib/inbox";
 import { useDismissedInboxAlerts, useInboxDismissals, useReadInboxItems } from "../hooks/useInboxBadge";
+import {
+  buildWorkUpdatesView,
+  filterWorkUpdatesView,
+  type WorkUpdateStatusFilter,
+} from "../lib/work-updates";
+import { WorkUpdatesInboxView } from "../components/WorkUpdatesInboxView";
 
 export { InboxIssueMetaLeading, InboxIssueTrailingColumns } from "../components/IssueColumns";
 export { IssueGroupHeader as InboxGroupHeader } from "../components/IssueGroupHeader";
@@ -674,6 +680,7 @@ export function Inbox() {
     () => loadInboxFilterPreferences(selectedCompanyId),
   );
   const [groupBy, setGroupBy] = useState<InboxWorkItemGroupBy>(() => loadInboxWorkItemGroupBy());
+  const [workUpdateStatusFilter, setWorkUpdateStatusFilter] = useState<WorkUpdateStatusFilter | null>(null);
   const [visibleIssueColumns, setVisibleIssueColumns] = useState<InboxIssueColumn[]>(loadInboxIssueColumns);
   const { dismissed: dismissedAlerts, dismiss: dismissAlert } = useDismissedInboxAlerts();
   const { dismissedAtByKey, dismiss: dismissInboxItem } = useInboxDismissals(selectedCompanyId);
@@ -1252,6 +1259,27 @@ export function Inbox() {
     inboxWorkspaceGrouping,
     issueSearchSupplementResults,
     nestingEnabled,
+  ]);
+
+  const workUpdatesView = useMemo(() => {
+    if (groupBy !== "workflow") return null;
+    const view = buildWorkUpdatesView(
+      [
+        ...filteredWorkItems,
+        ...getInboxWorkItems({ issues: [...archivedSearchIssues, ...issueSearchSupplementResults], approvals: [] }),
+      ],
+      { issueById, liveIssueIds, currentUserId },
+    );
+    return filterWorkUpdatesView(view, workUpdateStatusFilter);
+  }, [
+    archivedSearchIssues,
+    currentUserId,
+    filteredWorkItems,
+    groupBy,
+    issueById,
+    issueSearchSupplementResults,
+    liveIssueIds,
+    workUpdateStatusFilter,
   ]);
 
   const openCreateIssueForGroup = useCallback((group: InboxGroupedSection) => {
@@ -1903,8 +1931,83 @@ export function Inbox() {
     .map((issue) => issue.id);
   const canMarkAllRead = unreadIssueIds.length > 0;
   const activeIssueFilterCount = countActiveIssueFilters(issueFilters, true);
+  const renderNeedsYouItem = (item: InboxWorkItem): ReactNode => {
+    if (item.kind === "approval") {
+      const approvalKey = `approval:${item.approval.id}`;
+      return (
+        <ApprovalInboxRow
+          approval={item.approval}
+          requesterName={agentName(item.approval.requestedByAgentId)}
+          onApprove={() => approveMutation.mutate(item.approval.id)}
+          onReject={() => rejectMutation.mutate(item.approval.id)}
+          isPending={approveMutation.isPending || rejectMutation.isPending}
+          unreadState={nonIssueUnreadState(approvalKey)}
+          onMarkRead={() => handleMarkNonIssueRead(approvalKey)}
+          onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(approvalKey) : undefined}
+          archiveDisabled={archivingNonIssueIds.has(approvalKey)}
+        />
+      );
+    }
+    if (item.kind === "failed_run") {
+      const runKey = `run:${item.run.id}`;
+      return (
+        <FailedRunInboxRow
+          run={item.run}
+          issueById={issueById}
+          agentName={agentName(item.run.agentId)}
+          issueLinkState={issueLinkState}
+          onDismiss={() => dismissInboxItem(runKey)}
+          onRetry={() => retryRunMutation.mutate(item.run)}
+          isRetrying={retryingRunIds.has(item.run.id)}
+          unreadState={nonIssueUnreadState(runKey)}
+          onMarkRead={() => handleMarkNonIssueRead(runKey)}
+          onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(runKey) : undefined}
+          archiveDisabled={archivingNonIssueIds.has(runKey)}
+        />
+      );
+    }
+    if (item.kind === "join_request") {
+      const joinKey = `join:${item.joinRequest.id}`;
+      return (
+        <JoinRequestInboxRow
+          joinRequest={item.joinRequest}
+          onApprove={() => approveJoinMutation.mutate(item.joinRequest)}
+          onReject={() => rejectJoinMutation.mutate(item.joinRequest)}
+          isPending={approveJoinMutation.isPending || rejectJoinMutation.isPending}
+          unreadState={nonIssueUnreadState(joinKey)}
+          onMarkRead={() => handleMarkNonIssueRead(joinKey)}
+          onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(joinKey) : undefined}
+          archiveDisabled={archivingNonIssueIds.has(joinKey)}
+        />
+      );
+    }
+    const issue = item.issue;
+    const isUnread = issue.isUnreadForMe && !fadingOutIssues.has(issue.id);
+    return (
+      <IssueRow
+        issue={issue}
+        issueLinkState={issueLinkState}
+        desktopMetaLeading={
+          <InboxIssueMetaLeading issue={issue} isLive={liveIssueIds.has(issue.id)} showStatus showIdentifier />
+        }
+        mobileMeta={issueActivityText(issue).toLowerCase()}
+        unreadState={isUnread ? "visible" : fadingOutIssues.has(issue.id) ? "fading" : "hidden"}
+        onMarkRead={() => markReadMutation.mutate(issue.id)}
+        onArchive={canArchiveFromTab ? () => archiveIssueMutation.mutate(issue.id) : undefined}
+        archiveDisabled={archivingIssueIds.has(issue.id) || archiveIssueMutation.isPending}
+      />
+    );
+  };
+
   return (
     <div className="space-y-6">
+      <div className="flex max-w-2xl flex-col gap-1">
+        <h1 className="text-2xl font-bold tracking-tight">Work updates</h1>
+        <p className="text-sm text-muted-foreground">
+          Every agent run, grouped by the workflow it belongs to: who handed off to whom, what came back, and what is
+          waiting on you.
+        </p>
+      </div>
       <div className="space-y-2">
         {/* Search — full-width row on mobile, inline on desktop */}
         <div className="relative sm:hidden">
@@ -2021,6 +2124,7 @@ export function Inbox() {
             <PopoverContent align="end" className="w-40 p-2">
               <div className="space-y-0.5">
                 {([
+                  ["workflow", "Workflow"],
                   ["none", "None"],
                   ["type", "Type"],
                   ["assignee", "Assignee"],
@@ -2153,7 +2257,24 @@ export function Inbox() {
         />
       )}
 
-      {showWorkItemsSection && (
+      {showWorkItemsSection && workUpdatesView && (
+        <>
+          {showSeparatorBefore("work_items") && <Separator />}
+          <WorkUpdatesInboxView
+            view={workUpdatesView}
+            statusFilter={workUpdateStatusFilter}
+            onStatusFilterChange={setWorkUpdateStatusFilter}
+            issueLinkState={issueLinkState}
+            currentUserId={currentUserId}
+            agentName={agentName}
+            projectName={(projectId) => (projectId ? projectById.get(projectId)?.name ?? null : null)}
+            renderNeedsYouItem={renderNeedsYouItem}
+            onMarkIssuesRead={(issueIds) => markAllReadMutation.mutate(issueIds)}
+          />
+        </>
+      )}
+
+      {showWorkItemsSection && !workUpdatesView && (
         <>
           {showSeparatorBefore("work_items") && <Separator />}
           <div>
