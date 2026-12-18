@@ -217,3 +217,48 @@ export function summarizeWorkflowRuns(counts: Record<WorkUpdateStatus, number>, 
   }
   return parts.join(" · ");
 }
+
+export interface AgentMapRow {
+  run: WorkUpdateRun;
+  /** The previous run in the map didn't finish, so this one is drawn as its retry. */
+  retryOfPrevious: boolean;
+}
+
+export interface AgentMapLayout {
+  rows: AgentMapRow[];
+  agentCount: number;
+  retryCount: number;
+}
+
+/**
+ * Rows for the agent map. A workflow maps its runs; a lone task (no runs) maps
+ * itself as the single run so every task can open a map.
+ */
+export function buildAgentMapLayout(
+  workflow: Pick<WorkUpdateWorkflow, "root" | "runs" | "status">,
+): AgentMapLayout {
+  const runs: WorkUpdateRun[] = workflow.runs.length > 0
+    ? workflow.runs
+    : workflow.root
+      ? [{ issue: workflow.root, depth: 0, status: workflow.status, viaRoutine: false }]
+      : [];
+  const rows = runs.map((run, index) => {
+    const previous = runs[index - 1];
+    return {
+      run,
+      retryOfPrevious: !!previous && isEarlierAttemptStatus(previous.status) && !run.viaRoutine,
+    };
+  });
+  const agentKeys = new Set(
+    runs.map((run) => run.issue.assigneeAgentId ?? run.issue.assigneeUserId ?? "unassigned"),
+  );
+  return {
+    rows,
+    agentCount: agentKeys.size,
+    retryCount: rows.filter((row) => row.retryOfPrevious).length,
+  };
+}
+
+export function isEarlierAttemptStatus(status: WorkUpdateStatus): boolean {
+  return status === "failed" || status === "cancelled";
+}
