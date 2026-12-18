@@ -2696,6 +2696,34 @@ async function userReadStatsForIssues(
   return stats;
 }
 
+/**
+ * For routine-execution issues, the issue whose webhook/API call started the routine
+ * run (routine_runs.callback_issue_id). Routine issues are not sub-tasks, so this is
+ * the only link back to the workflow that triggered them.
+ */
+async function routineCallbackIssueMapForIssues(
+  dbOrTx: any,
+  companyId: string,
+  rows: Array<{ id: string; originKind?: string | null; originRunId?: string | null }>,
+): Promise<Map<string, string>> {
+  const issueIdByRunId = new Map<string, string>();
+  for (const row of rows) {
+    if (row.originKind === "routine_execution" && row.originRunId) issueIdByRunId.set(row.originRunId, row.id);
+  }
+  const result = new Map<string, string>();
+  for (const runIdChunk of chunkList([...issueIdByRunId.keys()], ISSUE_LIST_RELATED_QUERY_CHUNK_SIZE)) {
+    const runRows: Array<{ id: string; callbackIssueId: string | null }> = await dbOrTx
+      .select({ id: routineRuns.id, callbackIssueId: routineRuns.callbackIssueId })
+      .from(routineRuns)
+      .where(and(eq(routineRuns.companyId, companyId), inArray(routineRuns.id, runIdChunk)));
+    for (const run of runRows) {
+      const issueId = issueIdByRunId.get(run.id);
+      if (issueId && run.callbackIssueId && run.callbackIssueId !== issueId) result.set(issueId, run.callbackIssueId);
+    }
+  }
+  return result;
+}
+
 async function lastActivityStatsForIssues(
   dbOrTx: any,
   companyId: string,
@@ -4983,7 +5011,15 @@ export function issueService(db: Db) {
       }
 
       const issueIds = withRuns.map((row) => row.id);
-      const [statsRows, readRows, lastActivityRows, archiveRows, blockedByMap, liveDescendantCountByIssueId] = await Promise.all([
+      const [
+        statsRows,
+        readRows,
+        lastActivityRows,
+        archiveRows,
+        blockedByMap,
+        liveDescendantCountByIssueId,
+        routineCallbackIssueIdByIssueId,
+      ] = await Promise.all([
         contextUserId
           ? userCommentStatsForIssues(db, companyId, contextUserId, issueIds)
           : Promise.resolve([]),
@@ -5000,6 +5036,7 @@ export function issueService(db: Db) {
         includeLiveDescendantSummary
           ? liveDescendantCountMapForIssues(db, companyId, issueIds)
           : Promise.resolve(new Map<string, number>()),
+        routineCallbackIssueMapForIssues(db, companyId, withRuns),
       ]);
       const statsByIssueId = new Map(statsRows.map((row) => [row.issueId, row]));
       const lastActivityByIssueId = new Map(lastActivityRows.map((row) => [row.issueId, row]));
@@ -5031,6 +5068,9 @@ export function issueService(db: Db) {
             ...(blockerAttentionByIssueId.has(row.id) ? { blockerAttention: blockerAttentionByIssueId.get(row.id) } : {}),
             ...(includeBlockedInboxAttention ? { blockedInboxAttention: blockedInboxAttentionByIssueId.get(row.id) ?? null } : {}),
             ...(includeLiveDescendantSummary ? { liveDescendantCount: liveDescendantCountByIssueId.get(row.id) ?? 0 } : {}),
+            ...(routineCallbackIssueIdByIssueId.has(row.id)
+              ? { routineCallbackIssueId: routineCallbackIssueIdByIssueId.get(row.id) }
+              : {}),
             ...(productivityReviewByIssueId.has(row.id)
               ? { productivityReview: productivityReviewByIssueId.get(row.id) }
               : {}),
@@ -5055,6 +5095,9 @@ export function issueService(db: Db) {
           ...(blockerAttentionByIssueId.has(row.id) ? { blockerAttention: blockerAttentionByIssueId.get(row.id) } : {}),
           ...(includeBlockedInboxAttention ? { blockedInboxAttention: blockedInboxAttentionByIssueId.get(row.id) ?? null } : {}),
           ...(includeLiveDescendantSummary ? { liveDescendantCount: liveDescendantCountByIssueId.get(row.id) ?? 0 } : {}),
+          ...(routineCallbackIssueIdByIssueId.has(row.id)
+            ? { routineCallbackIssueId: routineCallbackIssueIdByIssueId.get(row.id) }
+            : {}),
           ...(productivityReviewByIssueId.has(row.id)
             ? { productivityReview: productivityReviewByIssueId.get(row.id) }
             : {}),

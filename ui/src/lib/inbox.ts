@@ -34,7 +34,7 @@ export type InboxCategoryFilter =
   | "failed_runs"
   | "alerts";
 export type InboxApprovalFilter = "all" | "actionable" | "resolved";
-export type InboxWorkItemGroupBy = "none" | "type" | "assignee" | "project" | "workspace";
+export type InboxWorkItemGroupBy = "workflow" | "none" | "type" | "assignee" | "project" | "workspace";
 export const inboxIssueColumns = [
   "status",
   "id",
@@ -358,9 +358,11 @@ export function saveInboxIssueColumns(columns: InboxIssueColumn[]) {
 export function loadInboxWorkItemGroupBy(): InboxWorkItemGroupBy {
   try {
     const raw = localStorage.getItem(INBOX_GROUP_BY_KEY);
-    return raw === "type" || raw === "assignee" || raw === "project" || raw === "workspace" ? raw : "none";
+    return raw === "none" || raw === "type" || raw === "assignee" || raw === "project" || raw === "workspace"
+      ? raw
+      : "workflow";
   } catch {
-    return "none";
+    return "workflow";
   }
 }
 
@@ -906,7 +908,8 @@ export function groupInboxWorkItems(
   groupBy: InboxWorkItemGroupBy,
   options: InboxWorkspaceGroupingOptions = {},
 ): InboxWorkItemGroup[] {
-  if (groupBy === "none") {
+  // The workflow view regroups the flat list itself (see lib/work-updates).
+  if (groupBy === "none" || groupBy === "workflow") {
     return [{ key: "__all", label: null, items }];
   }
 
