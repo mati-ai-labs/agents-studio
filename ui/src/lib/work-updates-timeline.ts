@@ -8,88 +8,99 @@ import {
 } from "./work-updates";
 
 /**
- * Swimlane timeline for one task (Work Updates "Timeline" view): a lane per
- * agent, a block per run placed on a real time axis, the lead's handoffs as
- * markers, and outputs pinned to when they were produced.
+ * Geometry for the Work Updates delegation timeline (Option 4). Lanes run top to
+ * bottom (lead, one per agent, outputs); work moves left to right in the order it
+ * was handed out:
+ *
+ *   lead lane    [CTO → A, then a retry as B]        [CTO → C]      [CTO · combining 2 outputs]
+ *                    │                 │                 │                   ▲
+ *   agent lanes  [A failed] ┄retry┄▶ [B failed]       [C done]               │
+ *   outputs                                            [out C] ─────────────┘ back to CTO
+ *
+ * All values are CSS pixels inside the timeline canvas.
  */
 
-export interface TimelineBlock {
-  run: WorkUpdateRun;
-  start: number;
-  end: number;
-  /** Still open: the block runs up to "now". */
-  open: boolean;
-  /** Percent of the axis. */
-  left: number;
-  width: number;
-  /** Sub-row inside the lane, so overlapping runs don't cover each other. */
-  row: number;
-}
+export const TIMELINE = {
+  laneHeight: 120,
+  laneGap: 16,
+  cardTop: 20,
+  cardHeight: 80,
+  runWidth: 220,
+  outputWidth: 200,
+  /** x where the first run card starts (lane labels sit to its left). */
+  trackStart: 250,
+  /** Horizontal step between handoffs; retries sit closer to the run they retry. */
+  step: 270,
+  retryStep: 150,
+  finalWidth: 200,
+  rightPad: 40,
+  axisHeight: 56,
+} as const;
 
-export interface TimelineLane {
+export interface TimelineLaneGeometry {
   key: string;
+  kind: "lead" | "agent" | "outputs";
   name: string;
-  blocks: TimelineBlock[];
-  rowCount: number;
+  /** Agent or user id, for the avatar colour. */
+  colorKey: string | null;
+  top: number;
 }
 
-export interface TimelineHandoff {
+export interface TimelineRunGeometry {
   run: WorkUpdateRun;
-  at: number;
-  left: number;
-  retry: boolean;
+  laneIndex: number;
+  x: number;
+  y: number;
+  /** Where the lead's arrow enters the card. */
+  arrowX: number;
+  retryOfPrevious: boolean;
 }
 
-export interface TimelineOutput {
-  key: string;
-  title: string;
-  href: string | null;
-  kind: "document" | "link";
-  fromIssue: Pick<Issue, "id" | "identifier">;
-  at: number;
-  left: number;
+export interface TimelineHandoffCard {
+  runs: WorkUpdateRun[];
+  viaRoutine: boolean;
+  x: number;
+  width: number;
 }
 
-export interface TimelineTick {
-  left: number;
+export interface TimelineRetryLink {
+  from: TimelineRunGeometry;
+  to: TimelineRunGeometry;
+}
+
+export interface TimelineOutputGeometry<T> {
+  output: T;
+  extra: number;
+  run: TimelineRunGeometry;
+  x: number;
+  y: number;
+}
+
+export interface TimelineTickGeometry {
+  x: number;
   label: string;
 }
 
-export interface TimelineStats {
-  spanMs: number;
-  handoffs: number;
-  failedRuns: number;
-  /** First finished run after the last failure, if any. */
-  recoveredBy: Pick<Issue, "id" | "identifier"> | null;
-  agents: number;
-  outputs: number;
+export interface TimelineGeometry<T> {
+  width: number;
+  height: number;
+  lanes: TimelineLaneGeometry[];
+  handoffs: TimelineHandoffCard[];
+  runs: TimelineRunGeometry[];
+  retries: TimelineRetryLink[];
+  outputs: TimelineOutputGeometry<T>[];
+  final: { x: number; open: boolean };
+  ticks: TimelineTickGeometry[];
+  axisY: number;
+  stats: {
+    spanMs: number;
+    handoffs: number;
+    failedRuns: number;
+    recoveredBy: Pick<Issue, "id" | "identifier"> | null;
+    agents: number;
+    outputs: number;
+  };
 }
-
-export interface TimelineLayout {
-  start: number;
-  end: number;
-  ownerName: string | null;
-  handoffs: TimelineHandoff[];
-  lanes: TimelineLane[];
-  outputs: TimelineOutput[];
-  ticks: TimelineTick[];
-  nowLeft: number | null;
-  stats: TimelineStats;
-}
-
-export interface TimelineOutputInput {
-  key: string;
-  title: string;
-  href: string | null;
-  kind: "document" | "link";
-  issueId: string;
-  createdAt: Date | string | null;
-}
-
-/** Narrowest block, in percent of the axis, so short runs stay clickable. */
-const MIN_BLOCK_WIDTH = 6;
-const MIN_SPAN_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 function toTime(value: Date | string | null | undefined): number | null {
   if (!value) return null;
@@ -97,22 +108,14 @@ function toTime(value: Date | string | null | undefined): number | null {
   return Number.isFinite(time) ? time : null;
 }
 
-function runSpan(run: WorkUpdateRun, now: number): { start: number; end: number; open: boolean } {
-  const issue = run.issue;
-  const start = toTime(issue.startedAt) ?? toTime(issue.createdAt) ?? workUpdateActivityAt(issue);
-  const closedAt = toTime(issue.completedAt) ?? toTime(issue.cancelledAt);
-  const finished = run.status === "done" || run.status === "cancelled" || run.status === "failed";
-  if (closedAt) return { start, end: Math.max(start, closedAt), open: false };
-  if (finished) return { start, end: Math.max(start, workUpdateActivityAt(issue)), open: false };
-  return { start, end: Math.max(start, now), open: true };
-}
-
-function formatTick(time: number, spanMs: number): string {
-  const date = new Date(time);
-  if (spanMs <= 2 * DAY_MS) {
-    return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  }
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+/** "2w ago", "3d ago", "Today" — like the design's axis. */
+export function relativeDayLabel(time: number, now: number): string {
+  const days = Math.floor((now - time) / (24 * 60 * 60 * 1000));
+  if (days <= 0) return "Today";
+  if (days < 7) return `${days}d ago`;
+  if (days < 30) return `${Math.floor(days / 7)}w ago`;
+  if (days < 365) return `${Math.floor(days / 30)}mo ago`;
+  return `${Math.floor(days / 365)}y ago`;
 }
 
 export function formatTimelineSpan(spanMs: number): string {
@@ -124,122 +127,158 @@ export function formatTimelineSpan(spanMs: number): string {
   return `~${Math.round(days / 7)} weeks`;
 }
 
-export function buildTimelineLayout(
+export function buildTimelineGeometry<T extends { issueId: string }>(
   workflow: Pick<WorkUpdateWorkflow, "root" | "runs" | "status">,
   {
     assigneeName,
-    outputs = [],
+    outputsByIssueId = new Map(),
     now = Date.now(),
-    tickCount = 4,
   }: {
     assigneeName: (issue: Pick<Issue, "assigneeAgentId" | "assigneeUserId">) => string | null;
-    outputs?: TimelineOutputInput[];
+    outputsByIssueId?: ReadonlyMap<string, T[]>;
     now?: number;
-    tickCount?: number;
   },
-): TimelineLayout {
+): TimelineGeometry<T> {
+  const T_ = TIMELINE;
   const { rows } = buildAgentMapLayout(workflow);
-  const spans = rows.map((row) => ({ row, ...runSpan(row.run, now) }));
-  const issueById = new Map(rows.map((row) => [row.run.issue.id, row.run.issue]));
-  const outputTimes = outputs.map((output) => {
-    const producer = issueById.get(output.issueId);
-    const fallback = producer ? workUpdateActivityAt(producer) : now;
-    return { output, at: toTime(output.createdAt) ?? fallback };
-  });
+  const hasLead = workflow.runs.length > 0;
+  const root = workflow.root;
 
-  const rootStart = workflow.root ? toTime(workflow.root.createdAt) : null;
-  const allTimes = [
-    ...spans.flatMap((span) => [span.start, span.end]),
-    ...outputTimes.map((entry) => entry.at),
-    ...(workflow.runs.length > 0 && rootStart ? [rootStart] : []),
-    // An open task's axis runs up to today, so you can see how long it has been idle.
-    ...(workflow.status !== "done" && workflow.status !== "cancelled" ? [now] : []),
-  ];
-  let start = allTimes.length > 0 ? Math.min(...allTimes) : now - MIN_SPAN_MS;
-  let end = allTimes.length > 0 ? Math.max(...allTimes) : now;
-  if (end - start < MIN_SPAN_MS) {
-    const pad = (MIN_SPAN_MS - (end - start)) / 2;
-    start -= pad;
-    end += pad;
-  }
-  const span = end - start;
-  const pct = (time: number) => Math.min(100, Math.max(0, ((time - start) / span) * 100));
-
-  // Lanes by assignee, in order of first appearance.
-  const lanes: TimelineLane[] = [];
-  const laneByKey = new Map<string, TimelineLane>();
-  for (const { row, start: runStart, end: runEnd, open } of spans) {
-    const issue = row.run.issue;
-    const key = issue.assigneeAgentId
-      ? `agent:${issue.assigneeAgentId}`
-      : issue.assigneeUserId
-        ? `user:${issue.assigneeUserId}`
-        : "unassigned";
-    let lane = laneByKey.get(key);
-    if (!lane) {
-      lane = { key, name: assigneeName(issue) ?? "Unassigned", blocks: [], rowCount: 1 };
-      laneByKey.set(key, lane);
-      lanes.push(lane);
-    }
-    const left = pct(runStart);
-    const width = Math.min(100 - left, Math.max(MIN_BLOCK_WIDTH, pct(runEnd) - left));
-    // Greedy packing: first sub-row whose last block ends before this one starts.
-    let rowIndex = 0;
-    while (lane.blocks.some((block) => block.row === rowIndex && block.left + block.width > left)) rowIndex += 1;
-    lane.blocks.push({ run: row.run, start: runStart, end: runEnd, open, left, width, row: rowIndex });
-    lane.rowCount = Math.max(lane.rowCount, rowIndex + 1);
-  }
-
-  const handoffs: TimelineHandoff[] = workflow.runs.length > 0
-    ? rows.map((row) => {
-      const at = toTime(row.run.issue.createdAt) ?? spans.find((span) => span.row === row)!.start;
-      return { run: row.run, at, left: pct(at), retry: row.retryOfPrevious };
-    })
-    : [];
-
-  const timelineOutputs: TimelineOutput[] = outputTimes
-    .sort((a, b) => a.at - b.at)
-    .map(({ output, at }) => {
-      const producer = issueById.get(output.issueId);
-      return {
-        key: output.key,
-        title: output.title,
-        href: output.href,
-        kind: output.kind,
-        fromIssue: producer ?? { id: output.issueId, identifier: null },
-        at,
-        left: pct(at),
-      };
+  const lanes: TimelineLaneGeometry[] = [];
+  const laneTop = (index: number) => index * (T_.laneHeight + T_.laneGap);
+  if (hasLead && root) {
+    lanes.push({
+      key: "lead",
+      kind: "lead",
+      name: assigneeName(root) ?? "Lead",
+      colorKey: root.assigneeAgentId ?? root.assigneeUserId ?? null,
+      top: 0,
     });
+  }
+  const laneIndexByKey = new Map<string, number>();
+  for (const row of rows) {
+    const issue = row.run.issue;
+    const key = issue.assigneeAgentId ? `agent:${issue.assigneeAgentId}` : issue.assigneeUserId ? `user:${issue.assigneeUserId}` : "unassigned";
+    if (laneIndexByKey.has(key)) continue;
+    laneIndexByKey.set(key, lanes.length);
+    lanes.push({
+      key,
+      kind: "agent",
+      name: assigneeName(issue) ?? "Unassigned",
+      colorKey: issue.assigneeAgentId ?? issue.assigneeUserId ?? null,
+      top: laneTop(lanes.length),
+    });
+  }
+  const outputsLaneIndex = lanes.length;
+  lanes.push({ key: "outputs", kind: "outputs", name: "Outputs", colorKey: null, top: laneTop(outputsLaneIndex) });
 
-  const ticks: TimelineTick[] = Array.from({ length: tickCount }, (_, index) => {
-    const time = start + (span * index) / Math.max(1, tickCount - 1);
-    return { left: (index / Math.max(1, tickCount - 1)) * 100, label: formatTick(time, span) };
+  // Runs, left to right in hand-out order.
+  const runs: TimelineRunGeometry[] = [];
+  let x = T_.trackStart;
+  rows.forEach((row, index) => {
+    if (index > 0) x += row.retryOfPrevious ? T_.retryStep : T_.step;
+    const issue = row.run.issue;
+    const key = issue.assigneeAgentId ? `agent:${issue.assigneeAgentId}` : issue.assigneeUserId ? `user:${issue.assigneeUserId}` : "unassigned";
+    const laneIndex = laneIndexByKey.get(key)!;
+    runs.push({
+      run: row.run,
+      laneIndex,
+      x,
+      y: laneTop(laneIndex) + T_.cardTop,
+      arrowX: x + (row.retryOfPrevious ? 150 : 100),
+      retryOfPrevious: row.retryOfPrevious,
+    });
   });
 
-  const failedRows = rows.filter((row) => isEarlierAttemptStatus(row.run.status));
+  // Lead cards: one per handoff, folding its retries in ("→ A, then a retry as B").
+  const handoffs: TimelineHandoffCard[] = [];
+  if (hasLead) {
+    let group: TimelineRunGeometry[] = [];
+    const flush = () => {
+      if (group.length === 0) return;
+      const first = group[0]!;
+      const last = group[group.length - 1]!;
+      const start = first.x + 70;
+      handoffs.push({
+        runs: group.map((entry) => entry.run),
+        viaRoutine: first.run.viaRoutine,
+        x: start,
+        width: Math.max(T_.runWidth - 20, last.arrowX + 30 - start),
+      });
+      group = [];
+    };
+    for (const entry of runs) {
+      if (!entry.retryOfPrevious) flush();
+      group.push(entry);
+    }
+    flush();
+  }
+
+  const retries: TimelineRetryLink[] = [];
+  runs.forEach((entry, index) => {
+    if (entry.retryOfPrevious && index > 0) retries.push({ from: runs[index - 1]!, to: entry });
+  });
+
+  const outputs: TimelineOutputGeometry<T>[] = [];
+  for (const entry of runs) {
+    const produced = outputsByIssueId.get(entry.run.issue.id) ?? [];
+    if (produced.length === 0) continue;
+    outputs.push({
+      output: produced[0]!,
+      extra: produced.length - 1,
+      run: entry,
+      x: entry.x + 20,
+      y: laneTop(outputsLaneIndex) + T_.cardTop,
+    });
+  }
+
+  const lastX = runs.length > 0 ? runs[runs.length - 1]!.x : T_.trackStart;
+  const open = workflow.status !== "done" && workflow.status !== "cancelled";
+  // A little extra room so the last handoff card and the final card don't touch.
+  const finalX = hasLead ? lastX + T_.step + 16 : lastX;
+  const width = (hasLead ? finalX + T_.finalWidth : lastX + T_.runWidth) + T_.rightPad;
+  const axisY = laneTop(lanes.length) + 8;
+
+  // Axis: one tick per handoff (deduped labels), plus the final column.
+  const ticks: TimelineTickGeometry[] = [];
+  for (const entry of runs) {
+    const time = toTime(entry.run.issue.createdAt) ?? workUpdateActivityAt(entry.run.issue);
+    const label = relativeDayLabel(time, now);
+    if (ticks[ticks.length - 1]?.label === label) continue;
+    ticks.push({ x: entry.x + 100, label });
+  }
+  if (hasLead) {
+    const label = open ? "Today" : relativeDayLabel(root ? workUpdateActivityAt(root) : now, now);
+    if (ticks[ticks.length - 1]?.label !== label) ticks.push({ x: finalX + 100, label });
+  }
+
+  const times = rows.flatMap((row) => {
+    const issue = row.run.issue;
+    return [toTime(issue.createdAt), workUpdateActivityAt(issue)].filter((value): value is number => value !== null);
+  });
   const lastFailedIndex = rows.reduce((last, row, index) => (isEarlierAttemptStatus(row.run.status) ? index : last), -1);
-  const recovered = lastFailedIndex >= 0
+  const recoveredBy = lastFailedIndex >= 0
     ? rows.slice(lastFailedIndex + 1).find((row) => row.run.status === "done")?.run.issue ?? null
     : null;
-  const runTimes = spans.flatMap((entry) => [entry.start, entry.end]);
 
   return {
-    start,
-    end,
-    ownerName: workflow.root ? assigneeName(workflow.root) : null,
-    handoffs,
+    width,
+    height: axisY + T_.axisHeight,
     lanes,
-    outputs: timelineOutputs,
+    handoffs,
+    runs,
+    retries,
+    outputs,
+    final: { x: finalX, open },
     ticks,
-    nowLeft: now >= start && now <= end ? pct(now) : null,
+    axisY,
     stats: {
-      spanMs: runTimes.length > 0 ? Math.max(...runTimes) - Math.min(...runTimes) : 0,
-      handoffs: handoffs.length,
-      failedRuns: failedRows.length,
-      recoveredBy: recovered,
-      agents: lanes.filter((lane) => lane.key !== "unassigned").length,
-      outputs: timelineOutputs.length,
+      spanMs: times.length > 0 ? Math.max(...times) - Math.min(...times) : 0,
+      handoffs: hasLead ? runs.length : 0,
+      failedRuns: rows.filter((row) => isEarlierAttemptStatus(row.run.status)).length,
+      recoveredBy,
+      agents: lanes.filter((lane) => lane.kind === "agent" && lane.key !== "unassigned").length,
+      outputs: [...outputsByIssueId.values()].reduce((count, list) => count + list.length, 0),
     },
   };
 }

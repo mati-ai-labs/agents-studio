@@ -153,7 +153,7 @@ import {
   filterWorkUpdatesView,
   type WorkUpdateStatusFilter,
 } from "../lib/work-updates";
-import { WorkUpdatesInboxView } from "../components/WorkUpdatesInboxView";
+import { WorkUpdatesInboxView, type NeedsYouActions } from "../components/work-updates/WorkUpdatesInboxView";
 
 export { InboxIssueMetaLeading, InboxIssueTrailingColumns } from "../components/IssueColumns";
 export { IssueGroupHeader as InboxGroupHeader } from "../components/IssueGroupHeader";
@@ -1931,83 +1931,247 @@ export function Inbox() {
     .map((issue) => issue.id);
   const canMarkAllRead = unreadIssueIds.length > 0;
   const activeIssueFilterCount = countActiveIssueFilters(issueFilters, true);
-  const renderNeedsYouItem = (item: InboxWorkItem): ReactNode => {
-    if (item.kind === "approval") {
-      const approvalKey = `approval:${item.approval.id}`;
-      return (
-        <ApprovalInboxRow
-          approval={item.approval}
-          requesterName={agentName(item.approval.requestedByAgentId)}
-          onApprove={() => approveMutation.mutate(item.approval.id)}
-          onReject={() => rejectMutation.mutate(item.approval.id)}
-          isPending={approveMutation.isPending || rejectMutation.isPending}
-          unreadState={nonIssueUnreadState(approvalKey)}
-          onMarkRead={() => handleMarkNonIssueRead(approvalKey)}
-          onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(approvalKey) : undefined}
-          archiveDisabled={archivingNonIssueIds.has(approvalKey)}
-        />
-      );
+  const groupByOptions: Array<[InboxWorkItemGroupBy, string]> = [
+    ["workflow", "Workflow"],
+    ["none", "None"],
+    ["type", "Type"],
+    ["assignee", "Assignee"],
+    ["project", "Project"],
+    ...(isolatedWorkspacesEnabled ? ([["workspace", "Workspace"]] as Array<[InboxWorkItemGroupBy, string]>) : []),
+  ];
+  const renderGroupByMenu = (trigger: ReactNode) => (
+    <Popover>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent align="end" className="w-40 p-2">
+        <div className="space-y-0.5">
+          {groupByOptions.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={cn(
+                "flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-sm",
+                groupBy === value ? "bg-accent/50 text-foreground" : "text-muted-foreground hover:bg-accent/50",
+              )}
+              onClick={() => updateGroupBy(value)}
+            >
+              <span>{label}</span>
+              {groupBy === value ? <Check className="h-3.5 w-3.5" /> : null}
+            </button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (shouldBlurPageSearchOnEnter({ key: e.key, isComposing: e.nativeEvent.isComposing })) {
+      e.currentTarget.blur();
+      return;
     }
-    if (item.kind === "failed_run") {
-      const runKey = `run:${item.run.id}`;
-      return (
-        <FailedRunInboxRow
-          run={item.run}
-          issueById={issueById}
-          agentName={agentName(item.run.agentId)}
-          issueLinkState={issueLinkState}
-          onDismiss={() => dismissInboxItem(runKey)}
-          onRetry={() => retryRunMutation.mutate(item.run)}
-          isRetrying={retryingRunIds.has(item.run.id)}
-          unreadState={nonIssueUnreadState(runKey)}
-          onMarkRead={() => handleMarkNonIssueRead(runKey)}
-          onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(runKey) : undefined}
-          archiveDisabled={archivingNonIssueIds.has(runKey)}
-        />
-      );
+    if (shouldBlurPageSearchOnEscape({
+      key: e.key,
+      isComposing: e.nativeEvent.isComposing,
+      currentValue: e.currentTarget.value,
+    })) {
+      e.currentTarget.blur();
     }
-    if (item.kind === "join_request") {
-      const joinKey = `join:${item.joinRequest.id}`;
-      return (
-        <JoinRequestInboxRow
-          joinRequest={item.joinRequest}
-          onApprove={() => approveJoinMutation.mutate(item.joinRequest)}
-          onReject={() => rejectJoinMutation.mutate(item.joinRequest)}
-          isPending={approveJoinMutation.isPending || rejectJoinMutation.isPending}
-          unreadState={nonIssueUnreadState(joinKey)}
-          onMarkRead={() => handleMarkNonIssueRead(joinKey)}
-          onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(joinKey) : undefined}
-          archiveDisabled={archivingNonIssueIds.has(joinKey)}
-        />
-      );
-    }
-    const issue = item.issue;
-    const isUnread = issue.isUnreadForMe && !fadingOutIssues.has(issue.id);
-    return (
-      <IssueRow
-        issue={issue}
-        issueLinkState={issueLinkState}
-        desktopMetaLeading={
-          <InboxIssueMetaLeading issue={issue} isLive={liveIssueIds.has(issue.id)} showStatus showIdentifier />
-        }
-        mobileMeta={issueActivityText(issue).toLowerCase()}
-        unreadState={isUnread ? "visible" : fadingOutIssues.has(issue.id) ? "fading" : "hidden"}
-        onMarkRead={() => markReadMutation.mutate(issue.id)}
-        onArchive={canArchiveFromTab ? () => archiveIssueMutation.mutate(issue.id) : undefined}
-        archiveDisabled={archivingIssueIds.has(issue.id) || archiveIssueMutation.isPending}
-      />
-    );
   };
+  const emptyMessage = searchQuery.trim()
+    ? "No work updates match your search."
+    : tab === "mine"
+      ? "Work updates zero."
+      : tab === "unread"
+        ? "No new work updates."
+        : tab === "recent"
+          ? "No recent work updates."
+          : "No work updates match these filters.";
+  const needsYouActions: NeedsYouActions = {
+    approve: (id) => approveMutation.mutate(id),
+    reject: (id) => rejectMutation.mutate(id),
+    approvalPending: approveMutation.isPending || rejectMutation.isPending,
+    approveJoin: (joinRequest) => approveJoinMutation.mutate(joinRequest),
+    rejectJoin: (joinRequest) => rejectJoinMutation.mutate(joinRequest),
+    joinPending: approveJoinMutation.isPending || rejectJoinMutation.isPending,
+    retryRun: (run) => retryRunMutation.mutate(run),
+    isRetrying: (runId) => retryingRunIds.has(runId),
+    dismiss: canArchiveFromTab
+      ? (key) => {
+        if (key.startsWith("issue:")) archiveIssueMutation.mutate(key.slice("issue:".length));
+        else handleArchiveNonIssue(key);
+      }
+      : undefined,
+  };
+  const markAllReadDialog = (
+    <Dialog open={showMarkAllReadConfirm} onOpenChange={setShowMarkAllReadConfirm}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Mark all as read?</DialogTitle>
+          <DialogDescription>
+            This will mark {unreadIssueIds.length} unread {unreadIssueIds.length === 1 ? "item" : "items"} as read.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setShowMarkAllReadConfirm(false)}>
+            Cancel
+          </Button>
+          <Button
+            onClick={() => {
+              setShowMarkAllReadConfirm(false);
+              markAllReadMutation.mutate(unreadIssueIds);
+            }}
+          >
+            Mark all as read
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+  const allTabFilters = (
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            value={allCategoryFilter}
+            onValueChange={(value) => updateAllCategoryFilter(value as InboxCategoryFilter)}
+          >
+            <SelectTrigger className="h-8 w-[170px] text-xs">
+              <SelectValue placeholder="Category" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="everything">All categories</SelectItem>
+              <SelectItem value="issues_i_touched">My recent issues</SelectItem>
+              <SelectItem value="join_requests">Join requests</SelectItem>
+              <SelectItem value="approvals">Approvals</SelectItem>
+              <SelectItem value="failed_runs">Failed runs</SelectItem>
+              <SelectItem value="alerts">Alerts</SelectItem>
+            </SelectContent>
+          </Select>
+
+          {showApprovalsCategory && (
+            <Select
+              value={allApprovalFilter}
+              onValueChange={(value) => updateAllApprovalFilter(value as InboxApprovalFilter)}
+            >
+              <SelectTrigger className="h-8 w-[170px] text-xs">
+                <SelectValue placeholder="Approval status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All approval statuses</SelectItem>
+                <SelectItem value="actionable">Needs action</SelectItem>
+                <SelectItem value="resolved">Resolved</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+  );
+  const alertsSection = (
+        <>
+          {showSeparatorBefore("alerts") && <Separator />}
+          <div>
+            <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              Alerts
+            </h3>
+            <div className="divide-y divide-border border border-border">
+              {showAggregateAgentError && (
+                <div className="group/alert relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/50">
+                  <Link
+                    to="/agents"
+                    className="flex flex-1 cursor-pointer items-center gap-3 no-underline text-inherit"
+                  >
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+                    <span className="text-sm">
+                      <span className="font-medium">{dashboard!.agents.error}</span>{" "}
+                      {dashboard!.agents.error === 1 ? "agent has" : "agents have"} errors
+                    </span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => dismissAlert("alert:agent-errors")}
+                    className="rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/alert:opacity-100"
+                    aria-label="Dismiss"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+              {showBudgetAlert && (
+                <div className="group/alert relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/50">
+                  <Link
+                    to="/costs"
+                    className="flex flex-1 cursor-pointer items-center gap-3 no-underline text-inherit"
+                  >
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-yellow-400" />
+                    <span className="text-sm">
+                      Budget at{" "}
+                      <span className="font-medium">{dashboard!.costs.monthUtilizationPercent}%</span>{" "}
+                      utilization this month
+                    </span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => dismissAlert("alert:budget")}
+                    className="rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/alert:opacity-100"
+                    aria-label="Dismiss"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+  );
+
+  if (groupBy === "workflow") {
+    return (
+      <>
+        <WorkUpdatesInboxView
+          view={workUpdatesView}
+          loading={!allLoaded}
+          emptyMessage={emptyMessage}
+          tab={tab}
+          onTabChange={(value) => navigate(`/inbox/${value}`)}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onSearchKeyDown={handleSearchKeyDown}
+          unreadCount={unreadIssueIds.length}
+          onMarkAllRead={() => setShowMarkAllReadConfirm(true)}
+          markAllPending={markAllReadMutation.isPending}
+          groupByControl={renderGroupByMenu(
+            <button type="button" className="wu-btn">
+              Group by: {groupByOptions.find(([value]) => value === groupBy)?.[1] ?? "Workflow"}
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>,
+          )}
+          extraFilters={tab === "all" ? allTabFilters : null}
+          notices={
+            approvalsError || actionError ? (
+              <div className="space-y-1">
+                {approvalsError ? <p className="text-sm text-destructive">{approvalsError.message}</p> : null}
+                {actionError ? <p className="text-sm text-destructive">{actionError}</p> : null}
+              </div>
+            ) : null
+          }
+          footer={showAlertsSection ? alertsSection : null}
+          statusFilter={workUpdateStatusFilter}
+          onStatusFilterChange={setWorkUpdateStatusFilter}
+          issueLinkState={issueLinkState}
+          currentUserId={currentUserId}
+          agents={{
+            name: (id) => agentName(id),
+            role: (id) => (id ? agents?.find((agent) => agent.id === id)?.role ?? null : null),
+          }}
+          projectName={(projectId) => (projectId ? projectById.get(projectId)?.name ?? null : null)}
+          issueById={issueById}
+          needsYou={needsYouActions}
+          onMarkIssuesRead={(issueIds) => markAllReadMutation.mutate(issueIds)}
+        />
+        {markAllReadDialog}
+      </>
+    );
+  }
 
   return (
     <div className="space-y-6">
-      <div className="flex max-w-2xl flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight">Work updates</h1>
-        <p className="text-sm text-muted-foreground">
-          Every agent run, grouped by the workflow it belongs to: who handed off to whom, what came back, and what is
-          waiting on you.
-        </p>
-      </div>
       <div className="space-y-2">
         {/* Search — full-width row on mobile, inline on desktop */}
         <div className="relative sm:hidden">
@@ -2109,44 +2273,17 @@ export function Inbox() {
             iconOnly
             workspaces={isolatedWorkspacesEnabled ? executionWorkspaces.filter((w) => w.mode === "isolated_workspace").map((w) => ({ id: w.id, name: w.name })) : undefined}
           />
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className={cn("h-8 w-8 shrink-0", groupBy !== "none" && "bg-accent")}
-                title="Group"
-              >
-                <Layers className="h-3.5 w-3.5" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-40 p-2">
-              <div className="space-y-0.5">
-                {([
-                  ["workflow", "Workflow"],
-                  ["none", "None"],
-                  ["type", "Type"],
-                  ["assignee", "Assignee"],
-                  ["project", "Project"],
-                  ...(isolatedWorkspacesEnabled ? ([["workspace", "Workspace"]] as const) : []),
-                ] as const).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className={cn(
-                      "flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-sm",
-                      groupBy === value ? "bg-accent/50 text-foreground" : "text-muted-foreground hover:bg-accent/50",
-                    )}
-                    onClick={() => updateGroupBy(value)}
-                  >
-                    <span>{label}</span>
-                    {groupBy === value ? <Check className="h-3.5 w-3.5" /> : null}
-                  </button>
-                ))}
-              </div>
-            </PopoverContent>
-          </Popover>
+          {renderGroupByMenu(
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className={cn("h-8 w-8 shrink-0", groupBy !== "none" && "bg-accent")}
+              title="Group"
+            >
+              <Layers className="h-3.5 w-3.5" />
+            </Button>,
+          )}
           <IssueColumnPicker
             availableColumns={availableIssueColumns}
             visibleColumnSet={visibleIssueColumnSet}
@@ -2167,71 +2304,14 @@ export function Inbox() {
               >
                 {markAllReadMutation.isPending ? "Marking…" : "Mark all as read"}
               </Button>
-              <Dialog open={showMarkAllReadConfirm} onOpenChange={setShowMarkAllReadConfirm}>
-                <DialogContent className="sm:max-w-md">
-                  <DialogHeader>
-                    <DialogTitle>Mark all as read?</DialogTitle>
-                    <DialogDescription>
-                      This will mark {unreadIssueIds.length} unread {unreadIssueIds.length === 1 ? "item" : "items"} as read.
-                    </DialogDescription>
-                  </DialogHeader>
-                  <DialogFooter>
-                    <Button variant="outline" onClick={() => setShowMarkAllReadConfirm(false)}>
-                      Cancel
-                    </Button>
-                    <Button
-                      onClick={() => {
-                        setShowMarkAllReadConfirm(false);
-                        markAllReadMutation.mutate(unreadIssueIds);
-                      }}
-                    >
-                      Mark all as read
-                    </Button>
-                  </DialogFooter>
-                </DialogContent>
-              </Dialog>
+              {markAllReadDialog}
             </>
           )}
         </div>
         </div>
       </div>
 
-      {tab === "all" && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={allCategoryFilter}
-            onValueChange={(value) => updateAllCategoryFilter(value as InboxCategoryFilter)}
-          >
-            <SelectTrigger className="h-8 w-[170px] text-xs">
-              <SelectValue placeholder="Category" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="everything">All categories</SelectItem>
-              <SelectItem value="issues_i_touched">My recent issues</SelectItem>
-              <SelectItem value="join_requests">Join requests</SelectItem>
-              <SelectItem value="approvals">Approvals</SelectItem>
-              <SelectItem value="failed_runs">Failed runs</SelectItem>
-              <SelectItem value="alerts">Alerts</SelectItem>
-            </SelectContent>
-          </Select>
-
-          {showApprovalsCategory && (
-            <Select
-              value={allApprovalFilter}
-              onValueChange={(value) => updateAllApprovalFilter(value as InboxApprovalFilter)}
-            >
-              <SelectTrigger className="h-8 w-[170px] text-xs">
-                <SelectValue placeholder="Approval status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All approval statuses</SelectItem>
-                <SelectItem value="actionable">Needs action</SelectItem>
-                <SelectItem value="resolved">Resolved</SelectItem>
-              </SelectContent>
-            </Select>
-          )}
-        </div>
-      )}
+      {tab === "all" && allTabFilters}
 
       {approvalsError && <p className="text-sm text-destructive">{approvalsError.message}</p>}
       {actionError && <p className="text-sm text-destructive">{actionError}</p>}
@@ -2257,24 +2337,7 @@ export function Inbox() {
         />
       )}
 
-      {showWorkItemsSection && workUpdatesView && (
-        <>
-          {showSeparatorBefore("work_items") && <Separator />}
-          <WorkUpdatesInboxView
-            view={workUpdatesView}
-            statusFilter={workUpdateStatusFilter}
-            onStatusFilterChange={setWorkUpdateStatusFilter}
-            issueLinkState={issueLinkState}
-            currentUserId={currentUserId}
-            agentName={agentName}
-            projectName={(projectId) => (projectId ? projectById.get(projectId)?.name ?? null : null)}
-            renderNeedsYouItem={renderNeedsYouItem}
-            onMarkIssuesRead={(issueIds) => markAllReadMutation.mutate(issueIds)}
-          />
-        </>
-      )}
-
-      {showWorkItemsSection && !workUpdatesView && (
+      {showWorkItemsSection && (
         <>
           {showSeparatorBefore("work_items") && <Separator />}
           <div>
@@ -2692,64 +2755,7 @@ export function Inbox() {
         </>
       )}
 
-      {showAlertsSection && (
-        <>
-          {showSeparatorBefore("alerts") && <Separator />}
-          <div>
-            <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              Alerts
-            </h3>
-            <div className="divide-y divide-border border border-border">
-              {showAggregateAgentError && (
-                <div className="group/alert relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/50">
-                  <Link
-                    to="/agents"
-                    className="flex flex-1 cursor-pointer items-center gap-3 no-underline text-inherit"
-                  >
-                    <AlertTriangle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
-                    <span className="text-sm">
-                      <span className="font-medium">{dashboard!.agents.error}</span>{" "}
-                      {dashboard!.agents.error === 1 ? "agent has" : "agents have"} errors
-                    </span>
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => dismissAlert("alert:agent-errors")}
-                    className="rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/alert:opacity-100"
-                    aria-label="Dismiss"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
-              {showBudgetAlert && (
-                <div className="group/alert relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/50">
-                  <Link
-                    to="/costs"
-                    className="flex flex-1 cursor-pointer items-center gap-3 no-underline text-inherit"
-                  >
-                    <AlertTriangle className="h-4 w-4 shrink-0 text-yellow-400" />
-                    <span className="text-sm">
-                      Budget at{" "}
-                      <span className="font-medium">{dashboard!.costs.monthUtilizationPercent}%</span>{" "}
-                      utilization this month
-                    </span>
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => dismissAlert("alert:budget")}
-                    className="rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/alert:opacity-100"
-                    aria-label="Dismiss"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </>
-      )}
-
+      {showAlertsSection && alertsSection}
     </div>
   );
 }
