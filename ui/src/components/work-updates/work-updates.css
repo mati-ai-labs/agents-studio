@@ -1,0 +1,203 @@
+/*
+ * Work Updates design (canvas "Agent Studio — Work Updates redesign": Option 5 Inbox,
+ * Option 2 Agent map, Option 4 Timeline). Values are copied from the design; the
+ * .dark block maps the same roles onto a dark stone palette.
+ */
+
+.wu {
+  --wu-bg: #fafaf9;
+  --wu-surface: #ffffff;
+  --wu-subtle: #f5f5f4;
+  --wu-segment: #efeeec;
+  --wu-text: #1c1917;
+  --wu-text-2: #44403c;
+  --wu-muted: #57534e;
+  --wu-border: #e7e5e4;
+  --wu-border-strong: #d6d3d1;
+  --wu-row-border: #f0efed;
+  --wu-arrow: #a8a29e;
+  --wu-link: #4338ca;
+  --wu-new: #4f46e5;
+  --wu-focus: #6366f1;
+  --wu-focus-ring: #e0e7ff;
+
+  --wu-amber-bg: #fef3c7;
+  --wu-amber-fg: #92400e;
+  --wu-amber-line: #fcd34d;
+  --wu-amber-card: #fffbeb;
+  --wu-violet-bg: #ede9fe;
+  --wu-violet-fg: #5b21b6;
+  --wu-violet-line: #ddd6fe;
+  --wu-red-bg: #fee2e2;
+  --wu-red-fg: #991b1b;
+  --wu-red-line: #fecaca;
+  --wu-red-text: #b91c1c;
+  --wu-green-bg: #dcfce7;
+  --wu-green-fg: #166534;
+  --wu-green-line: #bbf7d0;
+  --wu-sky-bg: #e0f2fe;
+  --wu-sky-fg: #075985;
+
+  --wu-bar-red: #f87171;
+  --wu-bar-green: #22c55e;
+  --wu-bar-violet: #8b5cf6;
+  --wu-bar-amber: #f59e0b;
+  --wu-bar-sky: #0ea5e9;
+  --wu-bar-gray: #d6d3d1;
+
+  /* Agent map + timeline */
+  --wu-lane-neutral: #f5f5f4;
+  --wu-lane-lead: #f3f0ff;
+  --wu-lane-runs: #eff6ff;
+  --wu-lane-result: #f0fdf4;
+  --wu-lead-card: #faf5ff;
+  --wu-lead-line: #a78bfa;
+  --wu-lead-line-soft: #c4b5fd;
+  --wu-done-card: #f0fdf4;
+  --wu-done-line: #86efac;
+  --wu-failed-card: #fff7f7;
+  --wu-failed-line: #f87171;
+
+  --wu-dark-btn-bg: #1c1917;
+  --wu-dark-btn-fg: #ffffff;
+
+  background: var(--wu-bg);
+  color: var(--wu-text);
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.dark .wu {
+  --wu-bg: #0c0a09;
+  --wu-surface: #1c1917;
+  --wu-subtle: #292524;
+  --wu-segment: #292524;
+  --wu-text: #fafaf9;
+  --wu-text-2: #d6d3d1;
+  --wu-muted: #a8a29e;
+  --wu-border: #292524;
+  --wu-border-strong: #44403c;
+  --wu-row-border: #292524;
+  --wu-arrow: #78716c;
+  --wu-link: #a5b4fc;
+  --wu-new: #818cf8;
+  --wu-focus: #818cf8;
+  --wu-focus-ring: #312e81;
+
+  --wu-amber-bg: #451a03;
+  --wu-amber-fg: #fcd34d;
+  --wu-amber-line: #92400e;
+  --wu-amber-card: #1f1305;
+  --wu-violet-bg: #2e1065;
+  --wu-violet-fg: #c4b5fd;
+  --wu-violet-line: #4c1d95;
+  --wu-red-bg: #450a0a;
+  --wu-red-fg: #fca5a5;
+  --wu-red-line: #7f1d1d;
+  --wu-red-text: #f87171;
+  --wu-green-bg: #052e16;
+  --wu-green-fg: #86efac;
+  --wu-green-line: #14532d;
+  --wu-sky-bg: #082f49;
+  --wu-sky-fg: #7dd3fc;
+
+  --wu-bar-gray: #44403c;
+
+  --wu-lane-neutral: #1c1917;
+  --wu-lane-lead: #1e1533;
+  --wu-lane-runs: #0f1a2e;
+  --wu-lane-result: #0a1f12;
+  --wu-lead-card: #1e1533;
+  --wu-lead-line: #7c3aed;
+  --wu-lead-line-soft: #5b21b6;
+  --wu-done-card: #0a1f12;
+  --wu-done-line: #166534;
+  --wu-failed-card: #1f0a0a;
+  --wu-failed-line: #dc2626;
+
+  --wu-dark-btn-bg: #fafaf9;
+  --wu-dark-btn-fg: #1c1917;
+}
+
+.wu a { color: var(--wu-link); }
+.wu a:hover { color: var(--wu-text); }
+.wu a.wu-plain, .wu a.wu-plain:hover { color: inherit; text-decoration: none; }
+
+.wu-eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--wu-muted); }
+.wu-muted { color: var(--wu-muted); }
+.wu-text-2 { color: var(--wu-text-2); }
+
+.wu-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; line-height: 18px; white-space: nowrap; }
+.wu-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+.wu-av { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; font-size: 10px; font-weight: 600; flex: none; letter-spacing: .02em; }
+.wu-id { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--wu-muted); white-space: nowrap; }
+.wu-new { width: 8px; height: 8px; border-radius: 50%; background: var(--wu-new); flex: none; }
+
+.wu-btn { font: inherit; font-size: 13px; font-weight: 500; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--wu-border-strong); background: var(--wu-surface); color: var(--wu-text); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.wu a.wu-btn { color: var(--wu-text); }
+.wu-btn:hover { border-color: var(--wu-arrow); }
+.wu-btn:disabled { opacity: .5; cursor: default; }
+.wu-btn-dark, .wu a.wu-btn-dark { background: var(--wu-dark-btn-bg); color: var(--wu-dark-btn-fg); border-color: var(--wu-dark-btn-bg); }
+.wu-btn-dark:hover { opacity: .9; border-color: var(--wu-dark-btn-bg); }
+.wu-btn-sm { min-height: 30px; padding: 0 10px; font-size: 12px; }
+
+.wu-chip-amber { background: var(--wu-amber-bg); color: var(--wu-amber-fg); }
+.wu-chip-violet { background: var(--wu-violet-bg); color: var(--wu-violet-fg); }
+.wu-chip-red { background: var(--wu-red-bg); color: var(--wu-red-fg); }
+.wu-chip-green { background: var(--wu-green-bg); color: var(--wu-green-fg); }
+.wu-chip-sky { background: var(--wu-sky-bg); color: var(--wu-sky-fg); }
+.wu-chip-gray { background: var(--wu-subtle); color: var(--wu-text-2); }
+
+.wu-segment { display: inline-flex; gap: 2px; padding: 3px; background: var(--wu-segment); border-radius: 10px; }
+.wu-segment > button { display: inline-flex; align-items: center; min-height: 34px; padding: 0 14px; border-radius: 8px; border: 0; background: transparent; color: var(--wu-text-2); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.wu-segment > button[aria-current="page"] { background: var(--wu-surface); color: var(--wu-text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+
+.wu-scope > button { font: inherit; font-size: 13px; font-weight: 500; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 0; background: transparent; color: var(--wu-text-2); cursor: pointer; }
+.wu-scope > button[aria-pressed="true"] { background: var(--wu-dark-btn-bg); color: var(--wu-dark-btn-fg); font-weight: 600; }
+
+.wu-filter { font-family: inherit; cursor: pointer; min-height: 32px; padding: 0 12px; border: 1px solid transparent; }
+.wu-filter[data-tone="amber"] { border-color: var(--wu-amber-line); background: var(--wu-amber-bg); color: var(--wu-amber-fg); }
+.wu-filter[data-tone="violet"] { border-color: var(--wu-violet-line); background: var(--wu-violet-bg); color: var(--wu-violet-fg); }
+.wu-filter[data-tone="red"] { border-color: var(--wu-red-line); background: var(--wu-red-bg); color: var(--wu-red-fg); }
+.wu-filter[data-tone="green"] { border-color: var(--wu-green-line); background: var(--wu-green-bg); color: var(--wu-green-fg); }
+.wu-filter[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--wu-surface), 0 0 0 4px currentColor; }
+.wu-filters-active .wu-filter[aria-pressed="false"] { opacity: .45; }
+
+.wu-search { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 1px solid var(--wu-border-strong); border-radius: 8px; background: var(--wu-surface); box-sizing: border-box; }
+.wu-search input { border: 0; outline: 0; font: inherit; font-size: 13px; flex: 1; min-width: 0; background: transparent; color: var(--wu-text); }
+
+.wu-card { background: var(--wu-surface); border: 1px solid var(--wu-border); border-radius: 12px; }
+.wu-card-needs { border-color: var(--wu-amber-line); background: var(--wu-amber-card); }
+.wu-card-failed { border-color: var(--wu-red-line); background: var(--wu-surface); }
+.wu-card-selected { border-color: var(--wu-focus); box-shadow: 0 0 0 3px var(--wu-focus-ring); }
+
+.wu-rows > * { border-bottom: 1px solid var(--wu-row-border); }
+.wu-rows > *:last-child { border-bottom: 0; }
+.wu-row-link { color: inherit; text-decoration: none; }
+.wu-row-link:hover { background: var(--wu-subtle); }
+
+.wu-table { width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; background: var(--wu-surface); border: 1px solid var(--wu-border); border-radius: 12px; font-size: 13px; }
+.wu-table th, .wu-table td { padding: 12px 14px; border-bottom: 1px solid var(--wu-row-border); text-align: left; vertical-align: middle; }
+.wu-table thead th { font-size: 11px; font-weight: 600; color: var(--wu-muted); text-transform: uppercase; letter-spacing: .06em; background: var(--wu-bg); border-bottom: 1px solid var(--wu-border); }
+.wu-table tbody tr:last-child td, .wu-table tbody tr:last-child th { border-bottom: 0; }
+.wu-table tbody tr:hover { background: var(--wu-subtle); }
+
+/* Agent map + timeline nodes */
+.wu-node { box-sizing: border-box; padding: 12px 14px; display: flex; align-items: flex-start; gap: 10px; background: var(--wu-surface); border: 1px solid var(--wu-border-strong); border-radius: 12px; font-size: 13px; line-height: 18px; color: var(--wu-text); }
+.wu-node-lead { border: 1.5px solid var(--wu-lead-line); }
+.wu-node-handoff { background: var(--wu-lead-card); border: 1.5px solid var(--wu-lead-line-soft); padding: 10px 12px; }
+.wu-node-done { border: 1.5px solid var(--wu-done-line); }
+.wu-node-done-fill { background: var(--wu-done-card); border: 1.5px solid var(--wu-done-line); }
+.wu-node-failed { background: var(--wu-failed-card); border: 1.5px dashed var(--wu-failed-line); }
+.wu-node-open { border: 1.5px solid var(--wu-lead-line-soft); }
+.wu-lane-title { font-size: 11px; line-height: 16px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--wu-text-2); }
+.wu-lane-title small { display: block; font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--wu-muted); }
+.wu-arrow { stroke: var(--wu-arrow); }
+.wu-arrow-fill { fill: var(--wu-arrow); }
+.wu-retry { stroke: var(--wu-bar-red); }
+.wu-retry-fill { fill: var(--wu-bar-red); }
+.wu-retry-label { font-size: 12px; line-height: 16px; color: var(--wu-red-text); font-weight: 500; }
+.wu-stat { flex: 1 1 0; min-width: 150px; background: var(--wu-surface); border: 1px solid var(--wu-border); border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column; }
+.wu-stat b { font-size: 22px; font-weight: 700; line-height: 28px; }
+.wu-stat span { font-size: 13px; color: var(--wu-text-2); }
