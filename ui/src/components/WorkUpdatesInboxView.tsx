@@ -1,6 +1,6 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { Issue } from "@paperclipai/shared";
-import { ArrowRight, ChevronRight, Network, Webhook, X } from "lucide-react";
+import { ArrowRight, ChartGantt, ChevronRight, Network, Webhook, X } from "lucide-react";
 import { Link } from "@/lib/router";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,7 +23,7 @@ import {
   type WorkUpdatesView,
 } from "../lib/work-updates";
 import { deriveInitials } from "./Identity";
-import { WorkflowAgentMapDialog } from "./WorkflowAgentMapDialog";
+import { WorkflowAgentMapDialog, type WorkflowView } from "./WorkflowAgentMapDialog";
 
 const STATUS_META: Record<WorkUpdateStatus, { label: string; chip: string; bar: string }> = {
   waiting: {
@@ -91,11 +91,38 @@ const isEarlierAttempt = (run: WorkUpdateRun) => isEarlierAttemptStatus(run.stat
 
 type AgentMapTarget = Pick<WorkUpdateWorkflow, "root" | "runs" | "status" | "latestActivityAt">;
 
-function AgentMapButton({ onClick, label = "Agent map", compact = false }: {
+const VIEW_BUTTONS: Record<WorkflowView, { label: string; short: string; title: string; icon: typeof Network }> = {
+  map: {
+    label: "Agent map",
+    short: "Map",
+    title: "Open the agent map: who was called, what each run did, and what came back",
+    icon: Network,
+  },
+  timeline: {
+    label: "Timeline",
+    short: "Timeline",
+    title: "Open the timeline: each agent's runs placed by when they started and finished",
+    icon: ChartGantt,
+  },
+};
+
+/** "Agent map" and "Timeline" buttons that open the task dialog on that view. */
+function TaskViewButtons({ onOpen, compact = false }: { onOpen: (view: WorkflowView) => void; compact?: boolean }) {
+  return (
+    <span className="inline-flex shrink-0 gap-1.5">
+      {(Object.keys(VIEW_BUTTONS) as WorkflowView[]).map((view) => (
+        <TaskViewButton key={view} view={view} compact={compact} onClick={() => onOpen(view)} />
+      ))}
+    </span>
+  );
+}
+
+function TaskViewButton({ view, onClick, compact = false }: {
+  view: WorkflowView;
   onClick: () => void;
-  label?: string;
   compact?: boolean;
 }) {
+  const { label, short, title, icon: Icon } = VIEW_BUTTONS[view];
   return (
     <Button
       type="button"
@@ -107,10 +134,10 @@ function AgentMapButton({ onClick, label = "Agent map", compact = false }: {
         event.stopPropagation();
         onClick();
       }}
-      title="Open the agent map: who was called, what each run did, and what came back"
+      title={title}
     >
-      <Network className="h-3.5 w-3.5" aria-hidden="true" />
-      {label}
+      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+      {compact ? short : label}
     </Button>
   );
 }
@@ -187,11 +214,13 @@ export function IssueLink({
   issue,
   issueLinkState,
   className,
+  style,
   children,
 }: {
   issue: Issue;
   issueLinkState: unknown;
   className?: string;
+  style?: CSSProperties;
   children: ReactNode;
 }) {
   const issuePathId = issue.identifier ?? issue.id;
@@ -205,6 +234,7 @@ export function IssueLink({
       data-inbox-issue-link
       onClickCapture={() => rememberIssueDetailLocationState(issuePathId, detailState)}
       className={cn("no-underline text-inherit", className)}
+      style={style}
     >
       {children}
     </Link>
@@ -236,7 +266,7 @@ export function WorkUpdatesInboxView({
 }: WorkUpdatesInboxViewProps) {
   const [selectedWorkflowKey, setSelectedWorkflowKey] = useState<string | null>(null);
   const [panelClosed, setPanelClosed] = useState(false);
-  const [agentMapTarget, setAgentMapTarget] = useState<AgentMapTarget | null>(null);
+  const [taskView, setTaskView] = useState<{ target: AgentMapTarget; view: WorkflowView } | null>(null);
   const selectedWorkflow = useMemo(
     () => view.workflows.find((workflow) => workflow.key === selectedWorkflowKey) ?? view.workflows[0] ?? null,
     [selectedWorkflowKey, view.workflows],
@@ -323,7 +353,7 @@ export function WorkUpdatesInboxView({
                       setSelectedWorkflowKey(workflow.key);
                       setPanelClosed(false);
                     }}
-                    onOpenMap={() => setAgentMapTarget(workflow)}
+                    onOpenView={(view) => setTaskView({ target: workflow, view })}
                     issueLinkState={issueLinkState}
                     assigneeName={assigneeName}
                     projectName={projectName}
@@ -374,15 +404,12 @@ export function WorkUpdatesInboxView({
                               {timeAgo(new Date(workUpdateActivityAt(issue)))}
                             </td>
                             <td className="border-b border-border/60 px-3.5 py-3">
-                              <AgentMapButton
+                              <TaskViewButtons
                                 compact
-                                label="Map"
-                                onClick={() =>
-                                  setAgentMapTarget({
-                                    root: issue,
-                                    runs: [],
-                                    status,
-                                    latestActivityAt: workUpdateActivityAt(issue),
+                                onOpen={(view) =>
+                                  setTaskView({
+                                    target: { root: issue, runs: [], status, latestActivityAt: workUpdateActivityAt(issue) },
+                                    view,
                                   })}
                               />
                             </td>
@@ -404,18 +431,20 @@ export function WorkUpdatesInboxView({
               projectName={projectName}
               onClose={() => setPanelClosed(true)}
               onMarkRead={onMarkIssuesRead}
-              onOpenMap={() => setAgentMapTarget(selectedWorkflow)}
+              onOpenView={(view) => setTaskView({ target: selectedWorkflow, view })}
             />
           ) : null}
         </div>
       )}
 
       <WorkflowAgentMapDialog
-        workflow={agentMapTarget}
-        open={!!agentMapTarget}
+        workflow={taskView?.target ?? null}
+        open={!!taskView}
         onOpenChange={(open) => {
-          if (!open) setAgentMapTarget(null);
+          if (!open) setTaskView(null);
         }}
+        view={taskView?.view ?? "map"}
+        onViewChange={(view) => setTaskView((current) => (current ? { ...current, view } : current))}
         issueLinkState={issueLinkState}
         assigneeName={assigneeName}
         projectName={projectName}
@@ -462,7 +491,7 @@ function WorkflowCard({
   workflow,
   selected,
   onSelect,
-  onOpenMap,
+  onOpenView,
   issueLinkState,
   assigneeName,
   projectName,
@@ -470,7 +499,7 @@ function WorkflowCard({
   workflow: WorkUpdateWorkflow;
   selected: boolean;
   onSelect: () => void;
-  onOpenMap: () => void;
+  onOpenView: (view: WorkflowView) => void;
   issueLinkState: unknown;
   assigneeName: (issue: Pick<Issue, "assigneeAgentId" | "assigneeUserId">) => string | null;
   projectName: (projectId: string | null) => string | null;
@@ -521,7 +550,7 @@ function WorkflowCard({
             </span>
           ) : null}
           <span>Updated {timeAgo(new Date(workflow.latestActivityAt))}</span>
-          <AgentMapButton onClick={onOpenMap} />
+          <TaskViewButtons onOpen={onOpenView} />
         </div>
       </div>
 
@@ -597,7 +626,7 @@ function HandoffPanel({
   projectName,
   onClose,
   onMarkRead,
-  onOpenMap,
+  onOpenView,
 }: {
   workflow: WorkUpdateWorkflow;
   issueLinkState: unknown;
@@ -605,7 +634,7 @@ function HandoffPanel({
   projectName: (projectId: string | null) => string | null;
   onClose: () => void;
   onMarkRead: (issueIds: string[]) => void;
-  onOpenMap: () => void;
+  onOpenView: (view: WorkflowView) => void;
 }) {
   const root = workflow.root;
   const owner = root ? assigneeName(root) : null;
@@ -684,9 +713,13 @@ function HandoffPanel({
       </ol>
 
       <div className="flex flex-wrap gap-2 border-t border-border px-5 pb-[18px] pt-3.5">
-        <Button type="button" size="sm" className="gap-1.5" onClick={onOpenMap}>
+        <Button type="button" size="sm" className="gap-1.5" onClick={() => onOpenView("map")}>
           <Network className="h-3.5 w-3.5" aria-hidden="true" />
           Open agent map
+        </Button>
+        <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => onOpenView("timeline")}>
+          <ChartGantt className="h-3.5 w-3.5" aria-hidden="true" />
+          Timeline
         </Button>
         {root ? (
           <Button asChild variant="outline" size="sm">

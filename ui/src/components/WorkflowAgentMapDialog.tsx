@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { Issue, IssueAttachment, IssueWorkProduct } from "@paperclipai/shared";
 import { ArrowDown, ArrowRight, FileText, Link2, Webhook } from "lucide-react";
@@ -15,32 +15,47 @@ import {
 } from "../lib/work-updates";
 import { deriveInitials } from "./Identity";
 import { IssueLink, WorkUpdateStatusChip } from "./WorkUpdatesInboxView";
+import { WorkflowTimeline } from "./WorkflowTimeline";
+
+export type WorkflowView = "map" | "timeline";
 
 type AgentMapWorkflow = Pick<WorkUpdateWorkflow, "root" | "runs" | "status" | "latestActivityAt">;
 
-interface RunOutput {
+export interface RunOutput {
   key: string;
   kind: "document" | "link";
   title: string;
   href: string | null;
+  issueId: string;
+  createdAt: Date | string | null;
 }
 
-function toRunOutputs(attachments: IssueAttachment[] = [], workProducts: IssueWorkProduct[] = []): RunOutput[] {
+function toRunOutputs(
+  issueId: string,
+  attachments: IssueAttachment[] = [],
+  workProducts: IssueWorkProduct[] = [],
+): RunOutput[] {
   return [
     ...attachments.map((attachment) => ({
       key: `attachment:${attachment.id}`,
       kind: "document" as const,
       title: attachment.originalFilename ?? "Attachment",
       href: attachment.contentPath,
+      issueId,
+      createdAt: attachment.createdAt,
     })),
     ...workProducts.map((product) => ({
       key: `work-product:${product.id}`,
       kind: product.url ? ("link" as const) : ("document" as const),
       title: product.title,
       href: product.url,
+      issueId,
+      createdAt: product.createdAt,
     })),
   ];
 }
+
+const VIEW_LABELS: Record<WorkflowView, string> = { map: "Agent map", timeline: "Timeline" };
 
 function AgentBadge({ name, you = false }: { name: string; you?: boolean }) {
   return (
@@ -93,8 +108,8 @@ function Lane({
 function LaneArrow() {
   return (
     <div className="flex shrink-0 items-center justify-center text-muted-foreground/60" aria-hidden="true">
-      <ArrowRight className="hidden h-4 w-4 lg:block" />
-      <ArrowDown className="h-4 w-4 lg:hidden" />
+      <ArrowRight className="hidden h-4 w-4 xl:block" />
+      <ArrowDown className="h-4 w-4 xl:hidden" />
     </div>
   );
 }
@@ -111,6 +126,8 @@ export function WorkflowAgentMapDialog({
   workflow,
   open,
   onOpenChange,
+  view = "map",
+  onViewChange,
   issueLinkState,
   assigneeName,
   projectName,
@@ -118,6 +135,8 @@ export function WorkflowAgentMapDialog({
   workflow: AgentMapWorkflow | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  view?: WorkflowView;
+  onViewChange?: (view: WorkflowView) => void;
   issueLinkState: unknown;
   assigneeName: (issue: Pick<Issue, "assigneeAgentId" | "assigneeUserId">) => string | null;
   projectName: (projectId: string | null) => string | null;
@@ -148,8 +167,8 @@ export function WorkflowAgentMapDialog({
   const root = workflow.root;
   const owner = root ? assigneeName(root) : null;
   const project = projectName(root?.projectId ?? null);
-  const outputsByRun = layout.rows.map((_, index) =>
-    toRunOutputs(attachmentQueries[index]?.data, workProductQueries[index]?.data),
+  const outputsByRun = layout.rows.map((row, index) =>
+    toRunOutputs(row.run.issue.id, attachmentQueries[index]?.data, workProductQueries[index]?.data),
   );
   const outputsLoading = attachmentQueries.some((query) => query.isLoading)
     || workProductQueries.some((query) => query.isLoading);
@@ -159,9 +178,29 @@ export function WorkflowAgentMapDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[min(1400px,calc(100%-2rem))]">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[min(1600px,calc(100%-2rem))]">
         <div className="flex flex-col gap-1.5 pr-8">
-          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Agent map</div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{VIEW_LABELS[view]}</div>
+            {onViewChange ? (
+              <nav aria-label="Switch view" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+                {(Object.keys(VIEW_LABELS) as WorkflowView[]).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-current={option === view ? "page" : undefined}
+                    onClick={() => onViewChange(option)}
+                    className={cn(
+                      "min-h-8 rounded-md px-3 text-[13px] font-medium text-muted-foreground transition-colors",
+                      option === view ? "bg-background text-foreground shadow-sm" : "hover:text-foreground",
+                    )}
+                  >
+                    {VIEW_LABELS[option]}
+                  </button>
+                ))}
+              </nav>
+            ) : null}
+          </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <WorkUpdateStatusChip status={workflow.status} withDot />
             {root ? (
@@ -170,13 +209,25 @@ export function WorkflowAgentMapDialog({
             <DialogTitle className="text-xl font-bold tracking-tight">{root?.title ?? "Parent task"}</DialogTitle>
           </div>
           <DialogDescription>
-            Who was called, what each run did, and what came back.
+            {view === "timeline"
+              ? "Each lane is an agent, each block a run, placed by when it started and finished."
+              : "Who was called, what each run did, and what came back."}
             {project ? ` ${project} ·` : ""} updated {timeAgo(new Date(workflow.latestActivityAt))}
           </DialogDescription>
         </div>
 
-        <div className="flex flex-col gap-2 lg:flex-row lg:items-stretch">
-          <Lane title="Task in" tone="neutral" className="lg:w-[200px] lg:shrink-0">
+        {view === "timeline" ? (
+          <WorkflowTimeline
+            workflow={workflow}
+            outputs={outputsByRun.flat()}
+            outputsLoading={outputsLoading}
+            issueLinkState={issueLinkState}
+            assigneeName={assigneeName}
+          />
+        ) : (
+        <>
+        <div className="flex flex-col gap-2 xl:flex-row xl:items-stretch">
+          <Lane title="Task in" tone="neutral" className="xl:w-[180px] xl:shrink-0">
             {root ? (
               <NodeCard className="border-border">
                 <div className="min-w-0">
@@ -190,7 +241,7 @@ export function WorkflowAgentMapDialog({
             ) : null}
           </Lane>
           <LaneArrow />
-          <Lane title="Lead" hint="orchestrator" tone="lead" className="lg:w-[230px] lg:shrink-0">
+          <Lane title="Lead" hint="orchestrator" tone="lead" className="xl:w-[200px] xl:shrink-0">
             <NodeCard className="border-violet-300 dark:border-violet-800">
               <AgentBadge name={owner ?? "Unassigned"} you={owner === "You"} />
               <div className="flex min-w-0 flex-col gap-1">
@@ -233,7 +284,7 @@ export function WorkflowAgentMapDialog({
                     <div className="flex flex-col gap-2 md:flex-row md:items-center">
                       <NodeCard
                         className={cn(
-                          "md:w-[340px] md:shrink-0",
+                          "md:w-[300px] md:shrink-0",
                           unfinished
                             ? "border-dashed border-red-400 bg-red-50/70 dark:bg-red-950/20"
                             : run.status === "done"
@@ -293,7 +344,7 @@ export function WorkflowAgentMapDialog({
             </ol>
           </Lane>
           <LaneArrow />
-          <Lane title="Result" tone="result" className="lg:w-[230px] lg:shrink-0">
+          <Lane title="Result" tone="result" className="xl:w-[200px] xl:shrink-0">
             <NodeCard className={closed ? "border-green-300 dark:border-green-800" : "border-border"}>
               <AgentBadge name={owner ?? "Result"} you={owner === "You"} />
               <div className="flex min-w-0 flex-col gap-1">
@@ -320,6 +371,8 @@ export function WorkflowAgentMapDialog({
           <span className="inline-flex items-center gap-2"><Link2 className="h-4 w-4" aria-hidden="true" />Link</span>
           <span className="sm:ml-auto">Select any run to open its task, transcript and output</span>
         </div>
+        </>
+        )}
       </DialogContent>
     </Dialog>
   );

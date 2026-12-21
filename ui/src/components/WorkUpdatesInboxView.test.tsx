@@ -116,5 +116,61 @@ describe("WorkUpdatesInboxView agent map", () => {
     expect(text).toContain("retry");
     expect(text).toContain("login-report.md");
     expect(text).toContain("CTO holds 1 output; LCH-parent is still open");
+
+    // Same dialog, switched to the timeline.
+    const timelineTab = [...dialog!.querySelectorAll("nav button")].find((button) => button.textContent === "Timeline");
+    expect(timelineTab).toBeDefined();
+    await act(async () => {
+      (timelineTab as HTMLButtonElement).click();
+    });
+    const timelineText = document.body.querySelector('[role="dialog"]')!.textContent ?? "";
+    expect(timelineText).toContain("Lead · hands out runs");
+    expect(timelineText).toContain("Backend Engineer");
+    expect(timelineText).toContain("LCH-failed-run · blocked");
+    expect(timelineText).toContain("LCH-done-run · done");
+    expect(timelineText).toContain("login-report.md");
+    expect(timelineText).toContain("Failed runs, recovered by LCH-done-run");
+    expect(timelineText).toContain("Handoffs from CTO");
+  });
+
+  it("opens a lone task straight into the timeline from its row", async () => {
+    const lone = makeIssue("lone", { status: "done", assigneeAgentId: "sa", title: "Daily API docs refresh" });
+    const view = buildWorkUpdatesView([{ kind: "issue" as const, timestamp: 0, issue: lone }], {
+      issueById: new Map([[lone.id, lone]]),
+      liveIssueIds: new Set(),
+      currentUserId: null,
+    });
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <WorkUpdatesInboxView
+            view={view}
+            statusFilter={null}
+            onStatusFilterChange={() => {}}
+            issueLinkState={null}
+            currentUserId={null}
+            agentName={(id) => (id === "sa" ? "Support Agent" : null)}
+            projectName={() => null}
+            renderNeedsYouItem={() => null}
+            onMarkIssuesRead={() => {}}
+          />
+        </QueryClientProvider>,
+      );
+    });
+
+    const timelineButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Timeline",
+    );
+    await act(async () => {
+      timelineButton!.click();
+    });
+
+    const text = document.body.querySelector('[role="dialog"]')?.textContent ?? "";
+    expect(text).toContain("Each lane is an agent");
+    expect(text).toContain("Support Agent");
+    expect(text).toContain("LCH-lone · done");
+    // A lone task has no lead lane.
+    expect(text).not.toContain("Lead · hands out runs");
   });
 });
