@@ -72,14 +72,14 @@ export function TaskViewDialog({
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="wu max-h-[calc(100dvh-2rem)] gap-0 overflow-y-auto p-0 sm:max-w-[min(1720px,calc(100%-2rem))]">
-        <div className="flex min-w-0 flex-wrap items-end justify-between gap-6 px-6 pb-5 pt-6 sm:px-10 sm:pt-8">
+      <DialogContent className="wu flex h-[calc(100dvh-2rem)] max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[calc(100%-2rem)]">
+        <div className="flex min-w-0 shrink-0 flex-wrap items-end justify-between gap-4 px-5 pb-3 pt-5 sm:px-7">
           <div className="flex min-w-0 flex-col gap-1.5 pr-8">
             <div className="wu-eyebrow">Agent Studio · Work updates</div>
             <div className="flex flex-wrap items-center gap-2.5">
               <StatusChip status={target.status} dot />
               {root ? <IssueId issue={root} /> : null}
-              <DialogTitle className="m-0 text-2xl font-bold tracking-[-0.01em]">{root?.title ?? "Parent task"}</DialogTitle>
+              <DialogTitle className="m-0 text-xl font-bold tracking-[-0.01em]">{root?.title ?? "Parent task"}</DialogTitle>
             </div>
             <DialogDescription className="m-0 max-w-[900px] text-sm wu-muted">
               {agentBuilt && map
@@ -104,7 +104,7 @@ export function TaskViewDialog({
           </nav>
         </div>
 
-        <div className="flex min-w-0 flex-col gap-5 px-6 pb-8 sm:px-10">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-5 pb-4 sm:px-7">
           {root ? (
             <BuildBanner
               record={record ?? null}
@@ -118,15 +118,18 @@ export function TaskViewDialog({
           ) : null}
 
           {map ? (
-            <WorkMapCanvas map={map} mode={view} issueLinkState={issueLinkState} issueById={issueById} />
+            <WorkMapCanvas map={map} mode={view} issueLinkState={issueLinkState} issueById={issueById} className="min-h-0 flex-1" />
           ) : (
             <div className="wu-card px-6 py-12 text-center wu-muted">Nothing to draw yet.</div>
           )}
 
           {map?.stats && map.stats.length > 0 ? (
-            <div className="flex flex-wrap gap-3">
+            <div className="flex shrink-0 flex-wrap gap-2">
               {map.stats.map((stat) => (
-                <div key={stat.label} className="wu-stat"><b>{stat.value}</b><span>{stat.label}</span></div>
+                <div key={stat.label} className="wu-stat" style={{ padding: "8px 14px", minWidth: 120 }}>
+                  <b style={{ fontSize: 18, lineHeight: "24px" }}>{stat.value}</b>
+                  <span style={{ fontSize: 12 }}>{stat.label}</span>
+                </div>
               ))}
             </div>
           ) : null}
@@ -172,7 +175,7 @@ function BuildBanner({
   }
   return (
     <div
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 text-[13px]"
+      className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2 text-[13px]"
       style={{
         border: `1px solid ${tone === "failed" ? "var(--wu-red-line)" : tone === "needs" ? "var(--wu-amber-line)" : "var(--wu-border)"}`,
         background: tone === "needs" ? "var(--wu-amber-card)" : "var(--wu-surface)",
