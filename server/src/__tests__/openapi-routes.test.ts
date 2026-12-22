@@ -42,6 +42,7 @@ const apiPrefixes: Record<string, string> = {
   "instance-database-backups.ts": "/api",
   "instance-settings.ts": "/api",
   "issues.ts": "/api",
+  "work-maps.ts": "/api",
   "issue-tree-control.ts": "/api",
   "llms.ts": "/api",
   "openapi.ts": "/api",
