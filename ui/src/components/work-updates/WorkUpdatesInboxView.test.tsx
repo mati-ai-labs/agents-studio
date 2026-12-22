@@ -4,7 +4,8 @@ import { act } from "react";
 import type { ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Approval, HeartbeatRun, Issue } from "@paperclipai/shared";
+import { workMapSchema, type Approval, type HeartbeatRun, type Issue, type IssueWorkMapRecord } from "@paperclipai/shared";
+import the1440Fixture from "../../lib/__fixtures__/the-1440-work-map.json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildWorkUpdatesView } from "../../lib/work-updates";
 import type { InboxWorkItem } from "../../lib/inbox";
@@ -25,6 +26,27 @@ vi.mock("../../api/issues", () => ({
     listWorkProducts: vi.fn(async () => []),
   },
 }));
+
+let workMapRecord: IssueWorkMapRecord | null = null;
+const buildMock = vi.fn(async (issueId: string) => ({
+  issueId,
+  status: "building",
+  map: null,
+  error: null,
+  buildIssueId: "build-1",
+  buildIssueIdentifier: "LCH-900",
+  builderAgentId: "cto",
+  generatedAt: null,
+  updatedAt: new Date().toISOString(),
+}));
+vi.mock("../../api/workMaps", () => ({
+  workMapsApi: {
+    get: vi.fn(async () => workMapRecord),
+    build: (issueId: string) => buildMock(issueId),
+  },
+}));
+
+const the1440 = workMapSchema.parse(the1440Fixture);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -204,7 +226,8 @@ describe("WorkUpdatesInboxView (Option 5)", () => {
     expect(props.needsYou.approve).toHaveBeenCalledWith("approval-1");
   });
 
-  it("opens the agent map for a workflow in one click, then switches to the delegation timeline", async () => {
+  it("opens a workflow's map in one click: auto-drawn until an agent builds it", async () => {
+    workMapRecord = null;
     const { view, issueById } = fixture();
     await render(baseProps(view, { issueById }));
 
@@ -217,32 +240,83 @@ describe("WorkUpdatesInboxView (Option 5)", () => {
     const dialog = () => document.body.querySelector('[role="dialog"]')!;
     let text = dialog().textContent ?? "";
     expect(text).toContain("Agent map for LCH-parent");
-    expect(text).toContain("Task in");
-    expect(text).toContain("Leadership");
-    expect(text).toContain("Engineering");
-    expect(text).toContain("Delegated 2 runs; retried after 1 failure");
-    expect(text).toContain("retry");
+    expect(text).toContain("Auto-drawn from issue links");
+    expect(text).toContain("Task failed-run");
     expect(text).toContain("login-report.md");
-    expect(text).toContain("CTO holds 1 output; LCH-parent is still open");
+
+    await act(async () => {
+      buttonByText(dialog(), "Build accurate map")!.click();
+    });
+    await flush();
+    expect(buildMock).toHaveBeenCalledWith("parent");
+    text = dialog().textContent ?? "";
+    expect(text).toContain("An agent is reading this work's history");
 
     await act(async () => {
       buttonByText(dialog().querySelector('nav[aria-label="Switch view"]')!, "Timeline")!.click();
     });
     await flush();
     text = dialog().textContent ?? "";
-    expect(text).toContain("Timeline for LCH-parent");
-    // The lead's handoff card folds the retry in, like the design.
-    expect(text).toContain("CTO → LCH-failed-run, then a retry as LCH-done-run");
-    expect(text).toContain("CTO · combining 1 output");
-    expect(text).toContain("back to CTO");
-    expect(text).toContain("LCH-failed-run · failed");
-    expect(text).toContain("Failed runs, recovered by LCH-done-run");
-    expect(text).toContain("Handoffs from CTO");
-    // Delegation is drawn with arrows between cards, not duration bars.
-    expect(dialog().querySelectorAll("svg line").length).toBeGreaterThan(4);
+    // Timeline lanes: the lead, each agent, outputs.
+    expect(text).toContain("CTO");
+    expect(text).toContain("Backend Engineer");
+    expect(text).toContain("Outputs");
+  });
+
+  it("draws an agent-built map (THE-1440) in both views", async () => {
+    workMapRecord = {
+      issueId: "parent",
+      status: "ready",
+      map: the1440,
+      error: null,
+      buildIssueId: null,
+      buildIssueIdentifier: null,
+      builderAgentId: null,
+      generatedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const { view, issueById } = fixture();
+    await render(baseProps(view, { issueById }));
+
+    const workflowCard = [...container.querySelectorAll('[aria-labelledby="wu-flows"] article')][0]!;
+    await act(async () => {
+      buttonByText(workflowCard, "Map")!.click();
+    });
+    await flush();
+    const dialog = () => document.body.querySelector('[role="dialog"]')!;
+    let text = dialog().textContent ?? "";
+    expect(text).toContain("Built by an agent from the run history");
+    expect(text).toContain(the1440.summary);
+    for (const title of [
+      "Routine fired",
+      "emerging-ventures-scan",
+      "slipstream-startup-innovation",
+      "Fast-growing YC companies",
+      "Scored the candidates",
+      "2 worth running Slipstream",
+      "Slipstream: mdhub (mdhub.ai)",
+      "Slipstream: Ember (embercopilot.ai)",
+      "Apply mdhub rows to the registry",
+      "Merge Ember rows into the registry",
+      "Partners & pain points updated",
+    ]) {
+      expect(text, title).toContain(title);
+    }
+    expect(text).toContain("403 on registry");
+    expect(text).toContain("Partner rows added to THE-1409");
+
+    await act(async () => {
+      buttonByText(dialog().querySelector('nav[aria-label="Switch view"]')!, "Timeline")!.click();
+    });
+    await flush();
+    text = dialog().textContent ?? "";
+    for (const lane of ["Weekly YC & Emerging Ventures Scan", "YC Analysis Agent", "Slipstream runs", "Market → Concept Mapper", "Partner & Pain-Point Registry"]) {
+      expect(text, lane).toContain(lane);
+    }
   });
 
   it("opens a lone task's timeline from its row", async () => {
+    workMapRecord = null;
     const { view, issueById } = fixture();
     await render(baseProps(view, { issueById }));
 
@@ -253,8 +327,7 @@ describe("WorkUpdatesInboxView (Option 5)", () => {
     await flush();
     const text = document.body.querySelector('[role="dialog"]')?.textContent ?? "";
     expect(text).toContain("Support Agent");
-    expect(text).toContain("LCH-lone · done");
-    expect(text).not.toContain("Handoffs from");
+    expect(text).toContain("Daily API docs refresh");
   });
 
   it("shows the empty message inside the design layout", async () => {
