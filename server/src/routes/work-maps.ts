@@ -5,7 +5,7 @@ import { validate } from "../middleware/validate.js";
 import { accessService, heartbeatService, issueService, logActivity } from "../services/index.js";
 import { queueIssueAssignmentWakeup } from "../services/issue-assignment-wakeup.js";
 import { workMapService } from "../services/work-maps.js";
-import { assertCompanyAccess, getAccessibleResource, getActorInfo } from "./authz.js";
+import { assertCompanyAccess, getAccessibleResource, getActorInfo, hasCompanyAccess } from "./authz.js";
 
 /**
  * Work maps: agent-built descriptions of how an issue's work happened, drawn by the
@@ -30,6 +30,10 @@ export function workMapRoutes(db: Db, opts: { pluginWorkerManager?: unknown } = 
   async function loadIssue(req: Request, res: Parameters<typeof getAccessibleResource>[1], action: "issue:read" | "issue:update") {
     const issue = await getAccessibleResource(req, res, resolveIssueByRef(req.params.id as string), "Issue not found");
     if (!issue) return null;
+    if (!hasCompanyAccess(req, issue.companyId)) {
+      res.status(404).json({ error: "Issue not found" });
+      return null;
+    }
     assertCompanyAccess(req, issue.companyId);
     const decision = await access.decide({
       actor: req.actor,

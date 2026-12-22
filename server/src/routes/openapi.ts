@@ -26,6 +26,8 @@ import {
   checkoutIssueSchema,
   linkIssueApprovalSchema,
   createIssueWorkProductSchema,
+  requestWorkMapBuildSchema,
+  saveWorkMapSchema,
   updateIssueWorkProductSchema,
   upsertIssueDocumentSchema,
   restoreIssueDocumentRevisionSchema,
@@ -875,6 +877,7 @@ const CREATED_OPERATIONS = new Set([
   "POST /api/routines/{id}/description/annotations",
   "POST /api/routines/{id}/description/annotations/{threadId}/comments",
   "POST /api/issues/{id}/work-products",
+  "POST /api/issues/{id}/work-map/build",
   "POST /api/issues/{id}/low-trust/promotions",
   "POST /api/issues/{id}/approvals",
   "POST /api/companies/{companyId}/issues",
@@ -1995,6 +1998,39 @@ registry.registerPath({
     body: jsonBody(createIssueWorkProductSchema),
   },
   responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/issues/{id}/work-map",
+  tags: ["issues"],
+  summary: "Get an issue's agent-built work map and build status",
+  request: { params: z.object({ id: z.string() }) },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/issues/{id}/work-map/build",
+  tags: ["issues"],
+  summary: "Assign an agent a task to build the issue's work map",
+  request: {
+    params: z.object({ id: z.string() }),
+    body: jsonBody(requestWorkMapBuildSchema),
+  },
+  responses: { 200: r.ok(), 201: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "put",
+  path: "/api/issues/{id}/work-map",
+  tags: ["issues"],
+  summary: "Save an issue's work map (called by the builder agent)",
+  request: {
+    params: z.object({ id: z.string() }),
+    body: jsonBody(saveWorkMapSchema),
+  },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound, 422: r.unprocessable },
 });
 
 registry.registerPath({
