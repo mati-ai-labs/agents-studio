@@ -12,13 +12,15 @@ import type { WorkMap, WorkMapEdge, WorkMapNode } from "@paperclipai/shared";
  */
 
 export const WORK_MAP_GEOMETRY = {
-  nodeWidth: 204,
-  nodeHeight: 88,
-  colGap: 56,
-  rowGap: 22,
+  nodeWidth: 224,
+  nodeHeight: 104,
+  colGap: 64,
+  rowGap: 26,
   /** Timeline: room on the left for lane labels. */
   laneLabelWidth: 200,
-  lanePadding: 16,
+  lanePadding: 18,
+  /** Timeline lanes stack tighter than the map so more lanes fit on screen. */
+  laneRowGap: 14,
   laneGap: 12,
   pad: 24,
 } as const;
@@ -84,52 +86,83 @@ export function assignColumns(map: Pick<WorkMap, "nodes" | "edges">): Map<string
   return column;
 }
 
-function edgePath(from: PlacedNode, to: PlacedNode, kind: WorkMapEdge["kind"]) {
+/** Orthogonal polyline with rounded corners. */
+function roundedPath(points: Array<[number, number]>, radius = 10): string {
+  const clean = points.filter((point, index) => index === 0 || point[0] !== points[index - 1]![0] || point[1] !== points[index - 1]![1]);
+  if (clean.length < 2) return "";
+  let d = `M ${clean[0]![0]} ${clean[0]![1]}`;
+  for (let index = 1; index < clean.length - 1; index += 1) {
+    const [px, py] = clean[index - 1]!;
+    const [cx, cy] = clean[index]!;
+    const [nx, ny] = clean[index + 1]!;
+    const inLength = Math.hypot(cx - px, cy - py);
+    const outLength = Math.hypot(nx - cx, ny - cy);
+    const r = Math.min(radius, inLength / 2, outLength / 2);
+    const ax = cx - ((cx - px) / (inLength || 1)) * r;
+    const ay = cy - ((cy - py) / (inLength || 1)) * r;
+    const bx = cx + ((nx - cx) / (outLength || 1)) * r;
+    const by = cy + ((ny - cy) / (outLength || 1)) * r;
+    d += ` L ${ax} ${ay} Q ${cx} ${cy} ${bx} ${by}`;
+  }
+  const last = clean[clean.length - 1]!;
+  return `${d} L ${last[0]} ${last[1]}`;
+}
+
+interface RouteContext {
+  mode: "map" | "timeline";
+  laneTop: Map<string, number>;
+  /** Map mode: y of the free channel above every card, for edges that skip columns. */
+  overheadY: number;
+}
+
+function edgePath(from: PlacedNode, to: PlacedNode, kind: WorkMapEdge["kind"], context: RouteContext) {
   const G = WORK_MAP_GEOMETRY;
   if (to.column > from.column) {
     const x1 = from.x + from.width;
     const y1 = from.y + from.height / 2;
     const x2 = to.x;
     const y2 = to.y + to.height / 2;
-    const bend = Math.max(24, (x2 - x1) / 2);
+    const half = G.colGap / 2;
+    if (to.column === from.column + 1) {
+      // Neighbouring columns: step through the gap between them.
+      const midX = x1 + half;
+      return { path: roundedPath([[x1, y1], [midX, y1], [midX, y2], [x2, y2]]), labelX: midX, labelY: (y1 + y2) / 2 };
+    }
+    // Skipping columns: leave through our gap, travel in a free channel, drop in through the target's gap.
+    const channelY = context.mode === "timeline"
+      ? (context.laneTop.get(to.node.laneId) ?? to.y) + 7
+      : context.overheadY;
+    const outX = x1 + half;
+    const inX = x2 - half;
     return {
-      path: `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`,
-      labelX: (x1 + x2) / 2,
-      labelY: (y1 + y2) / 2,
+      path: roundedPath([[x1, y1], [outX, y1], [outX, channelY], [inX, channelY], [inX, y2], [x2, y2]]),
+      labelX: (outX + inX) / 2,
+      labelY: channelY,
     };
   }
   if (to.column === from.column) {
-    // Same column (a skill used, an output produced): loop out to the left and back in,
-    // so the line never runs through the cards stacked in between.
+    // Same column (a skill used, an output produced): a bracket on the left.
     const x = from.x;
     const y1 = from.y + from.height / 2;
     const y2 = to.y + to.height / 2;
-    const reach = 18 + Math.min(14, Math.abs(y2 - y1) / 12);
-    return {
-      path: `M ${x} ${y1} C ${x - reach} ${y1}, ${x - reach} ${y2}, ${x} ${y2}`,
-      labelX: x - reach,
-      labelY: (y1 + y2) / 2,
-    };
+    const reach = x - 16;
+    return { path: roundedPath([[x, y1], [reach, y1], [reach, y2], [x, y2]], 8), labelX: reach, labelY: (y1 + y2) / 2 };
   }
-  // Pointing back (e.g. "returns"): loop under both cards.
+  // Pointing back (e.g. "returns"): run under both cards.
   const x1 = from.x + from.width / 2;
   const y1 = from.y + from.height;
   const x2 = to.x + to.width / 2;
   const y2 = to.y + to.height;
-  const dip = Math.max(y1, y2) + G.rowGap + (kind === "returns" ? 8 : 0);
-  return {
-    path: `M ${x1} ${y1} C ${x1} ${dip}, ${x2} ${dip}, ${x2} ${y2}`,
-    labelX: (x1 + x2) / 2,
-    labelY: dip - 4,
-  };
+  const dip = Math.max(y1, y2) + G.rowGap / 2 + (kind === "returns" ? 4 : 0);
+  return { path: roundedPath([[x1, y1], [x1, dip], [x2, dip], [x2, y2]]), labelX: (x1 + x2) / 2, labelY: dip };
 }
 
-function placeEdges(map: Pick<WorkMap, "edges">, byId: Map<string, PlacedNode>): PlacedEdge[] {
+function placeEdges(map: Pick<WorkMap, "edges">, byId: Map<string, PlacedNode>, context: RouteContext): PlacedEdge[] {
   return map.edges.flatMap((edge) => {
     const from = byId.get(edge.from);
     const to = byId.get(edge.to);
     if (!from || !to) return [];
-    return [{ edge, ...edgePath(from, to, edge.kind) }];
+    return [{ edge, ...edgePath(from, to, edge.kind, context) }];
   });
 }
 
@@ -148,9 +181,15 @@ export function layoutWorkMap(map: WorkMap, mode: "map" | "timeline"): WorkMapLa
     for (const node of map.nodes) byColumn.set(columns.get(node.id)!, [...(byColumn.get(columns.get(node.id)!) ?? []), node]);
     const tallest = Math.max(...[...byColumn.values()].map((list) => list.length));
     const fullHeight = tallest * G.nodeHeight + (tallest - 1) * G.rowGap;
+    const skips = map.edges.some((edge) => {
+      const a = columns.get(edge.from);
+      const b = columns.get(edge.to);
+      return a !== undefined && b !== undefined && b - a > 1;
+    });
+    const top0 = G.pad + (skips ? 28 : 0);
     for (const [column, list] of byColumn) {
       const height = list.length * G.nodeHeight + (list.length - 1) * G.rowGap;
-      const top = G.pad + (fullHeight - height) / 2;
+      const top = top0 + (fullHeight - height) / 2;
       list.forEach((node, index) => {
         placed.push({
           node,
@@ -165,9 +204,9 @@ export function layoutWorkMap(map: WorkMap, mode: "map" | "timeline"): WorkMapLa
     const byId = new Map(placed.map((entry) => [entry.node.id, entry]));
     return {
       width: left + columnCount * (G.nodeWidth + G.colGap) - G.colGap + G.pad,
-      height: G.pad * 2 + fullHeight + G.rowGap,
+      height: top0 + fullHeight + G.rowGap + G.pad,
       nodes: placed,
-      edges: placeEdges(map, byId),
+      edges: placeEdges(map, byId, { mode, laneTop: new Map(), overheadY: G.pad + 6 }),
       lanes,
       columnX,
     };
@@ -189,12 +228,12 @@ export function layoutWorkMap(map: WorkMap, mode: "map" | "timeline"): WorkMapLa
         node,
         column,
         x: columnX[column]!,
-        y: top + G.lanePadding + depth * (G.nodeHeight + G.rowGap),
+        y: top + G.lanePadding + depth * (G.nodeHeight + G.laneRowGap),
         width: G.nodeWidth,
         height: G.nodeHeight,
       });
     }
-    const height = G.lanePadding * 2 + rows * G.nodeHeight + (rows - 1) * G.rowGap;
+    const height = G.lanePadding * 2 + rows * G.nodeHeight + (rows - 1) * G.laneRowGap;
     lanes.push({ id: laneId, top, height });
     top += height + G.laneGap;
   }
@@ -203,7 +242,7 @@ export function layoutWorkMap(map: WorkMap, mode: "map" | "timeline"): WorkMapLa
     width: left + columnCount * (G.nodeWidth + G.colGap) - G.colGap + G.pad,
     height: top - G.laneGap + G.pad,
     nodes: placed,
-    edges: placeEdges(map, byId),
+    edges: placeEdges(map, byId, { mode, laneTop: new Map(lanes.map((lane) => [lane.id, lane.top])), overheadY: G.pad }),
     lanes,
     columnX,
   };

@@ -206,3 +206,81 @@
 .wu-node-trigger { background: var(--wu-amber-card); border: 1.5px solid var(--wu-amber-line); }
 .wu-node-skill { background: var(--wu-sky-bg); border: 1px solid transparent; border-radius: 999px 12px 12px 999px; }
 .wu-node-step { background: var(--wu-subtle); border: 1px solid var(--wu-border); }
+
+/* ---------- Work map canvas ---------- */
+.wu {
+  --wu-edge-flow: #a8a29e;
+  --wu-edge-creates: #57534e;
+  --wu-edge-uses: #38bdf8;
+  --wu-edge-produces: #22c55e;
+  --wu-edge-writes: #8b5cf6;
+  --wu-edge-retry: #ef4444;
+  --wu-canvas-bg: #f6f5f3;
+  --wu-canvas-dot: rgba(28, 25, 23, .07);
+  --wu-node-shadow: 0 1px 2px rgba(28, 25, 23, .06), 0 4px 14px rgba(28, 25, 23, .06);
+  --wu-node-shadow-lit: 0 2px 4px rgba(28, 25, 23, .08), 0 12px 28px rgba(28, 25, 23, .14);
+}
+.dark .wu {
+  --wu-edge-flow: #78716c;
+  --wu-edge-creates: #d6d3d1;
+  --wu-edge-uses: #38bdf8;
+  --wu-edge-produces: #4ade80;
+  --wu-edge-writes: #a78bfa;
+  --wu-edge-retry: #f87171;
+  --wu-canvas-bg: #110f0e;
+  --wu-canvas-dot: rgba(250, 250, 249, .06);
+  --wu-node-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 4px 14px rgba(0, 0, 0, .3);
+  --wu-node-shadow-lit: 0 2px 4px rgba(0, 0, 0, .5), 0 12px 28px rgba(0, 0, 0, .5);
+}
+
+.wu-canvas {
+  background-color: var(--wu-canvas-bg);
+  background-image: radial-gradient(var(--wu-canvas-dot) 1px, transparent 1px);
+  background-size: 18px 18px;
+  border: 1px solid var(--wu-border);
+}
+.wu-lane { border-radius: 18px; background: color-mix(in srgb, var(--wu-surface) 72%, transparent); border: 1px solid color-mix(in srgb, var(--wu-border) 70%, transparent); }
+.wu-lane-alt { background: color-mix(in srgb, var(--wu-subtle) 70%, transparent); }
+
+.wu-wm-node {
+  box-sizing: border-box;
+  gap: 6px;
+  padding: 11px 13px 10px;
+  border-radius: 14px;
+  background: var(--wu-surface);
+  border: 1px solid var(--wu-border);
+  border-left: 3px solid var(--wu-tone, var(--wu-border-strong));
+  box-shadow: var(--wu-node-shadow);
+  color: var(--wu-text);
+  cursor: pointer;
+  font: inherit;
+  transition: box-shadow 140ms, opacity 140ms, transform 140ms, border-color 140ms;
+}
+.wu-wm-node:hover, .wu-wm-lit { box-shadow: var(--wu-node-shadow-lit); transform: translateY(-1px); }
+.wu-wm-node:focus-visible { outline: 2px solid var(--wu-focus); outline-offset: 2px; }
+.wu-wm-dim { opacity: .28; }
+.wu-wm-selected { border-color: var(--wu-focus); box-shadow: 0 0 0 3px var(--wu-focus-ring), var(--wu-node-shadow-lit); }
+.wu-wm-failed { border-left-style: dashed; background: var(--wu-failed-card); }
+.wu-wm-title { font-size: 13.5px; line-height: 18px; font-weight: 600; letter-spacing: -.005em; }
+.wu-wm-pill { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 500; line-height: 18px; background: var(--wu-violet-bg); color: var(--wu-violet-fg); }
+
+.wu-wm-amber { --wu-tone: #f59e0b; }
+.wu-wm-slate { --wu-tone: #78716c; }
+.wu-wm-sky { --wu-tone: #0ea5e9; }
+.wu-wm-violet { --wu-tone: #8b5cf6; }
+.wu-wm-green { --wu-tone: #22c55e; }
+.wu-wm-red { --wu-tone: #ef4444; }
+
+.wu-wm-badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px 1px 5px; border-radius: 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; line-height: 17px; background: var(--wu-subtle); color: var(--wu-text-2); }
+.wu-wm-badge-amber { background: var(--wu-amber-bg); color: var(--wu-amber-fg); }
+.wu-wm-badge-sky { background: var(--wu-sky-bg); color: var(--wu-sky-fg); }
+.wu-wm-badge-violet { background: var(--wu-violet-bg); color: var(--wu-violet-fg); }
+.wu-wm-badge-green { background: var(--wu-green-bg); color: var(--wu-green-fg); }
+.wu-wm-badge-red { background: var(--wu-red-bg); color: var(--wu-red-fg); }
+
+.wu-edge-label { padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; line-height: 17px; white-space: nowrap; background: var(--wu-surface); color: var(--wu-text-2); border: 1px solid var(--wu-border); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); pointer-events: none; }
+.wu-edge-label-retry { color: var(--wu-red-text); border-color: var(--wu-red-line); }
+.wu-edge-label-lit { border-color: var(--wu-border-strong); color: var(--wu-text); }
+
+.wu-canvas-controls { border-radius: 10px; background: color-mix(in srgb, var(--wu-surface) 88%, transparent); border: 1px solid var(--wu-border); box-shadow: 0 4px 16px rgba(0, 0, 0, .08); backdrop-filter: blur(8px); }
+.wu-wm-details { border-radius: 14px; background: var(--wu-surface); border: 1px solid var(--wu-border); box-shadow: 0 12px 40px rgba(0, 0, 0, .16); }
