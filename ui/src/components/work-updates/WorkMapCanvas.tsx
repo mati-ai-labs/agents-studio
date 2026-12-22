@@ -106,31 +106,11 @@ export function WorkMapCanvas({
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
   const now = Date.now();
 
-  // Time axis for the timeline (down the left): earliest dated card per row, as clock times for short runs.
-  const axis = useMemo(() => {
-    if (mode !== "timeline") return [] as Array<{ y: number; label: string }>;
-    const byRow = new Map<number, number>();
-    for (const placed of layout.nodes) {
-      const at = placed.node.at ? Date.parse(placed.node.at) : Number.NaN;
-      if (Number.isNaN(at)) continue;
-      byRow.set(placed.column, Math.min(byRow.get(placed.column) ?? at, at));
-    }
-    const times = [...byRow.values()];
-    const short = times.length > 0 && Math.max(...times) - Math.min(...times) < 36 * 60 * 60 * 1000;
-    const clock = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-    const ticks: Array<{ y: number; label: string; base: string }> = [];
-    let latest = Number.NEGATIVE_INFINITY;
-    [...byRow.entries()].sort((a, b) => a[0] - b[0]).forEach(([row, at], index) => {
-      // Time only moves forward down the axis; skip a row stamped earlier than one above it.
-      if (at < latest) return;
-      latest = at;
-      const base = short ? clock(at) : relativeDayLabel(at, now);
-      if (ticks[ticks.length - 1]?.base === base) return;
-      const label = short && index === 0 ? `${new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}\n${base}` : base;
-      ticks.push({ y: layout.rowY[row]! + WORK_MAP_GEOMETRY.nodeHeight / 2, label, base });
-    });
-    return ticks;
-  }, [layout, mode, now]);
+  // Rows show clock times when the whole run fits in a day and a half, otherwise relative days.
+  const shortRun = useMemo(() => {
+    const times = layout.lanes.map((row) => (row.at ? Date.parse(row.at) : Number.NaN)).filter((value) => !Number.isNaN(value));
+    return times.length > 0 && Math.max(...times) - Math.min(...times) < 36 * 60 * 60 * 1000;
+  }, [layout.lanes]);
   const contentWidth = layout.width;
   const contentHeight = layout.height;
 
@@ -143,14 +123,15 @@ export function WorkMapCanvas({
     if (!viewport) return;
     const { clientWidth, clientHeight } = viewport;
     if (!clientWidth || !clientHeight) return;
-    const widthFit = (clientWidth - 32) / contentWidth;
-    const heightFit = (clientHeight - 32) / contentHeight;
-    const allFit = Math.min(1, widthFit, heightFit);
-    const zoom = clampZoom(how === "all" || allFit >= READABLE_ZOOM ? allFit : Math.min(1, widthFit, READABLE_ZOOM));
+    const allFit = Math.min(1, (clientWidth - 32) / contentWidth, (clientHeight - 32) / contentHeight);
+    // Too small to read when everything fits? Open at a readable zoom from the start
+    // (top-left) and let people pan; "Fit to screen" still shows it all.
+    const zoom = clampZoom(how === "all" || allFit >= READABLE_ZOOM ? allFit : READABLE_ZOOM);
     const fitsVertically = contentHeight * zoom <= clientHeight - 32;
+    const fitsHorizontally = contentWidth * zoom <= clientWidth - 32;
     setView({
       zoom,
-      x: Math.max(16, (clientWidth - contentWidth * zoom) / 2),
+      x: fitsHorizontally ? (clientWidth - contentWidth * zoom) / 2 : 16,
       y: fitsVertically ? (clientHeight - contentHeight * zoom) / 2 : 16,
     });
   }, [contentHeight, contentWidth]);
@@ -250,12 +231,12 @@ export function WorkMapCanvas({
           className="absolute left-0 top-0 origin-top-left"
           style={{ width: contentWidth, height: contentHeight, transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
         >
-          {layout.lanes.map((lane, index) => {
-            const meta = laneById.get(lane.id);
+          {layout.lanes.map((row, index) => {
+            const meta = laneById.get(row.laneId);
             return (
-              <Fragment key={lane.id}>
-                <div aria-hidden="true" className={cn("wu-lane absolute", index % 2 === 1 && "wu-lane-alt")} style={{ left: lane.left, width: lane.width, top: lane.top, height: lane.height }} />
-                {meta ? <LaneHeader lane={meta} left={lane.left} width={lane.width} top={lane.top} /> : null}
+              <Fragment key={row.id}>
+                <div aria-hidden="true" className={cn("wu-lane absolute", index % 2 === 1 && "wu-lane-alt")} style={{ left: row.left, width: row.width, top: row.top, height: row.height }} />
+                {meta ? <AgentCell lane={meta} left={row.left} top={row.top} height={row.height} at={row.at} short={shortRun} /> : null}
               </Fragment>
             );
           })}
@@ -304,21 +285,6 @@ export function WorkMapCanvas({
             />
           ))}
 
-          {axis.length > 0 ? (
-            <div className="absolute" style={{ left: WORK_MAP_GEOMETRY.pad, top: 0, width: WORK_MAP_GEOMETRY.axisWidth - 16, height: layout.height }}>
-              <div
-                className="absolute"
-                style={{ right: 10, top: layout.rowY[0], bottom: WORK_MAP_GEOMETRY.pad + WORK_MAP_GEOMETRY.lanePadding, borderRight: "1.5px solid var(--wu-border-strong)" }}
-              />
-              {axis.map((tick) => (
-                <Fragment key={`${tick.y}-${tick.label}`}>
-                  <div className="absolute rounded-full" style={{ right: 6, top: tick.y - 4, width: 9, height: 9, background: "var(--wu-surface)", border: "2px solid var(--wu-arrow)" }} />
-                  <span className="absolute -translate-y-1/2 whitespace-pre text-right text-xs font-medium leading-4 wu-text-2" style={{ right: 22, top: tick.y }}>{tick.label}</span>
-                </Fragment>
-              ))}
-              <span className="absolute text-[10.5px] font-bold uppercase tracking-[.08em] wu-muted" style={{ right: 22, top: WORK_MAP_GEOMETRY.pad + 22 }}>Time ↓</span>
-            </div>
-          ) : null}
         </div>
 
       </div>
@@ -439,25 +405,74 @@ function NodeCard({
           <span className={cn("inline-flex h-2 w-2 shrink-0 rounded-full", !node.issueIdentifier && "ml-auto")} style={{ background: status.color }} title={status.label} />
         ) : null}
       </span>
-      <span className="wu-wm-title line-clamp-2">{node.title}</span>
+      {/* The title keeps its two lines; nothing below may squeeze it. */}
+      <span className="wu-wm-title line-clamp-2 shrink-0">{node.title}</span>
       {node.items && node.items.length > 0 ? (
-        <span className="mt-auto flex flex-wrap gap-1">
-          {node.items.slice(0, 3).map((item) => <span key={item} className="wu-wm-pill">{item}</span>)}
-          {node.items.length > 3 ? <span className="wu-wm-pill">+{node.items.length - 3}</span> : null}
-        </span>
+        <ItemPills items={node.items} />
       ) : subtitle ? (
-        <span className="mt-auto line-clamp-1 text-xs wu-muted">{subtitle}</span>
+        <span className="mt-auto line-clamp-1 shrink-0 text-xs wu-muted">{subtitle}</span>
       ) : null}
     </button>
   );
 }
 
-function LaneHeader({ lane, left, width, top }: { lane: WorkMapLane; left: number; width: number; top: number }) {
+/**
+ * One line of item pills: as many as fit, then "+N". The full list is in the details panel.
+ */
+function ItemPills({ items }: { items: string[] }) {
+  const rowRef = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState(items.length);
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    // Measure at full count, then drop pills until the row (with its "+N") fits on one line.
+    let count = items.length;
+    const pills = Array.from(row.querySelectorAll<HTMLElement>("[data-pill]"));
+    const available = row.clientWidth;
+    const moreWidth = 34;
+    let used = 0;
+    for (let index = 0; index < pills.length; index += 1) {
+      const width = pills[index]!.offsetWidth + 4;
+      const needsMore = index < pills.length - 1;
+      if (used + width + (needsMore ? moreWidth : 0) > available) {
+        count = Math.max(1, index);
+        break;
+      }
+      used += width;
+    }
+    setShown(count);
+  }, [items]);
+  return (
+    <span ref={rowRef} className="relative mt-auto flex min-w-0 shrink-0 flex-nowrap items-center gap-1 overflow-hidden">
+      {items.map((item, index) => (
+        <span key={item} data-pill className="wu-wm-pill max-w-full shrink-0 truncate" style={index < shown ? undefined : { position: "absolute", visibility: "hidden", pointerEvents: "none" }} title={item}>
+          {item}
+        </span>
+      ))}
+      {shown < items.length ? <span className="wu-wm-pill shrink-0">+{items.length - shown}</span> : null}
+    </span>
+  );
+}
+
+/** The agent column on the left of a timeline row: who did this step, and when. */
+function AgentCell({ lane, left, top, height, at, short }: {
+  lane: WorkMapLane;
+  left: number;
+  top: number;
+  height: number;
+  at: string | null;
+  short: boolean;
+}) {
   const isActor = lane.kind === "agent" || lane.kind === "human";
+  const time = at
+    ? short
+      ? new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+      : relativeDayLabel(Date.parse(at), Date.now())
+    : null;
   return (
     <div
-      className="wu-lane-header absolute flex items-center gap-2.5 px-4"
-      style={{ left, width, top, height: WORK_MAP_GEOMETRY.laneHeaderHeight }}
+      className="wu-agent-cell absolute flex items-center gap-2.5 px-4"
+      style={{ left, top, height, width: WORK_MAP_GEOMETRY.agentColumnWidth }}
       title={[lane.label, lane.subtitle, lane.issueIdentifier].filter(Boolean).join(" · ")}
     >
       {isActor ? (
@@ -467,10 +482,11 @@ function LaneHeader({ lane, left, width, top }: { lane: WorkMapLane; left: numbe
           <KindIcon kind={lane.kind === "routine" ? "trigger" : lane.kind === "registry" ? "output" : "step"} size={13} />
         </span>
       )}
-      <span className="flex min-w-0 flex-col leading-tight">
-        <b className="truncate text-[13.5px] font-semibold">{lane.label}</b>
+      <span className="flex min-w-0 flex-1 flex-col leading-tight">
+        <b className="line-clamp-2 text-[13.5px] font-semibold">{lane.label}</b>
         <span className="truncate text-[11.5px] wu-muted">{[lane.subtitle, lane.issueIdentifier].filter(Boolean).join(" · ") || lane.kind}</span>
       </span>
+      {time ? <span className="shrink-0 text-[11.5px] font-medium tabular-nums wu-text-2">{time}</span> : null}
     </div>
   );
 }

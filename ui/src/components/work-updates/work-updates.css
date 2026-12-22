@@ -285,3 +285,4 @@
 .wu-canvas-controls { border-radius: 10px; background: color-mix(in srgb, var(--wu-surface) 88%, transparent); border: 1px solid var(--wu-border); box-shadow: 0 4px 16px rgba(0, 0, 0, .08); backdrop-filter: blur(8px); }
 .wu-wm-details { border-radius: 14px; background: var(--wu-surface); border: 1px solid var(--wu-border); box-shadow: 0 12px 40px rgba(0, 0, 0, .16); }
 .wu-lane-header { border-bottom: 1px solid var(--wu-border); border-radius: 18px 18px 0 0; background: color-mix(in srgb, var(--wu-surface) 92%, transparent); }
+.wu-agent-cell { border-right: 1px solid var(--wu-border); border-radius: 18px 0 0 18px; }

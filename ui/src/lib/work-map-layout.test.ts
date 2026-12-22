@@ -34,30 +34,33 @@ describe("THE-1440 reference work map", () => {
     expect(column.get("sk-slip")).toBe(column.get("sk-scan"));
   });
 
-  it("timeline runs top to bottom: lanes are columns, each step a row lower", () => {
+  it("timeline runs top to bottom, one row per step, each row naming its agent on the left", () => {
     const layout = layoutWorkMap(map, "timeline");
-    const laneById = new Map(layout.lanes.map((lane) => [lane.id, lane]));
-    expect(layout.lanes.map((lane) => lane.id)).toEqual(["routine", "yc", "slip", "mapper", "registry"]);
-    // Lanes sit side by side, left to right.
+    // Rows go down the page in time order.
     for (let index = 1; index < layout.lanes.length; index += 1) {
-      expect(layout.lanes[index]!.left).toBeGreaterThan(layout.lanes[index - 1]!.left + layout.lanes[index - 1]!.width - 1);
+      expect(layout.lanes[index]!.top).toBeGreaterThan(layout.lanes[index - 1]!.top);
     }
+    expect(layout.lanes.map((row) => row.laneId)).toEqual([
+      "routine", "yc", "yc", "yc", "yc", "yc", "slip", "slip", "mapper", "registry",
+    ]);
+    // Every card sits inside its row, to the right of the agent column, and the row is its own lane.
     for (const placed of layout.nodes) {
-      const lane = laneById.get(placed.node.laneId)!;
-      expect(placed.x).toBeGreaterThanOrEqual(lane.left);
-      expect(placed.x + placed.width).toBeLessThanOrEqual(lane.left + lane.width);
-      expect(placed.y).toBeGreaterThan(lane.top + WORK_MAP_GEOMETRY.laneHeaderHeight - 1);
+      const row = layout.lanes[placed.column]!;
+      expect(row.laneId).toBe(placed.node.laneId);
+      expect(placed.y).toBeGreaterThan(row.top);
+      expect(placed.y + placed.height).toBeLessThanOrEqual(row.top + row.height);
+      expect(placed.x).toBeGreaterThan(row.left + WORK_MAP_GEOMETRY.agentColumnWidth);
     }
     const y = (id: string) => layout.nodes.find((placed) => placed.node.id === id)!.y;
-    // Time runs down the story.
     const order = ["fire", "t1440", "sk-scan", "list", "score", "pick", "t1442", "o1442", "t1443", "reg"];
     for (let index = 1; index < order.length; index += 1) {
       expect(y(order[index]!), order[index]).toBeGreaterThan(y(order[index - 1]!));
     }
-    // Parallel branches share a row, side by side.
+    // Parallel work shares a row, side by side.
     const slip = layout.nodes.filter((placed) => placed.node.id === "t1442" || placed.node.id === "t1441");
     expect(slip[0]!.y).toBe(slip[1]!.y);
     expect(slip[0]!.x).not.toBe(slip[1]!.x);
+    expect(layout.lanes.find((row) => row.laneId === "routine")!.at).toBe("2026-12-21T04:30:25.000Z");
     expect(layout.edges).toHaveLength(map.edges.length);
   });
 
