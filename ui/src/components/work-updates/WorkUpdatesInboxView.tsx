@@ -390,9 +390,8 @@ export function WorkUpdatesInboxView(props: WorkUpdatesInboxViewProps) {
         onClose={() => setTaskView(null)}
         issueLinkState={issueLinkState}
         assigneeName={assigneeName}
-        assigneeKey={assigneeKey}
-        agentRole={(issue) => (issue.assigneeAgentId ? agents.role(issue.assigneeAgentId) : null)}
         projectName={projectName}
+        issueById={issueById}
       />
     </div>
   );

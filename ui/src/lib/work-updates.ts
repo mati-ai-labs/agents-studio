@@ -100,6 +100,8 @@ export function buildWorkUpdatesView(
   const listedIssues: Issue[] = [];
 
   for (const item of items) {
+    // Work map build tasks are bookkeeping for the map itself, not work to show.
+    if (item.kind === "issue" && item.issue.originKind === "work_map_build") continue;
     if (item.kind === "issue") {
       listedIssues.push(item.issue);
       if (workUpdateIssueStatus(item.issue, context) === "waiting") needsYou.push(item);

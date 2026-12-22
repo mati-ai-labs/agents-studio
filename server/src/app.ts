@@ -65,6 +65,7 @@ import { authRoutes } from "./routes/auth.js";
 import { assetRoutes } from "./routes/assets.js";
 import { searchfundRoutes } from "./routes/searchfund.js";
 import { companyDashboardRoutes } from "./routes/company-dashboards.js";
+import { workMapRoutes } from "./routes/work-maps.js";
 import { accessRoutes } from "./routes/access.js";
 import { oauthRoutes } from "./routes/oauth.js";
 import { pluginRoutes } from "./routes/plugins.js";
@@ -364,6 +365,7 @@ export async function createApp(
   // Issue routes are intentionally mounted after the gateway is constructed because
   // issue approval endpoints delegate to it. The intervening routers use distinct
   // route prefixes, so this dependency does not change issue-route precedence.
+  api.use(workMapRoutes(db, { pluginWorkerManager: workerManager }));
   api.use(issueRoutes(db, opts.storageService, {
     feedbackExportService: opts.feedbackExportService,
     pluginWorkerManager: workerManager,
