@@ -50,6 +50,23 @@ describe("THE-1440 reference work map", () => {
     expect(layout.edges).toHaveLength(map.edges.length);
   });
 
+  it("timeline is swimlanes: one row per agent (stacked top to bottom), time left to right", () => {
+    const layout = layoutWorkMap(map, "timeline");
+    expect(layout.lanes.map((lane) => lane.id)).toEqual(["routine", "yc", "slip", "mapper", "registry"]);
+    for (let index = 1; index < layout.lanes.length; index += 1) {
+      expect(layout.lanes[index]!.top).toBeGreaterThan(layout.lanes[index - 1]!.top);
+    }
+    const x = (id: string) => layout.nodes.find((placed) => placed.node.id === id)!.x;
+    // Unlike the map, skills and outputs come after their task in time, along the row.
+    const order = ["fire", "t1440", "sk-scan", "list", "score", "pick", "t1442", "o1442", "t1443", "reg"];
+    for (let index = 1; index < order.length; index += 1) {
+      expect(x(order[index]!), order[index]).toBeGreaterThan(x(order[index - 1]!));
+    }
+    const mapLayout = layoutWorkMap(map, "map");
+    const mapX = (id: string) => mapLayout.nodes.find((placed) => placed.node.id === id)!.x;
+    expect(mapX("sk-scan")).toBe(mapX("t1440"));
+  });
+
   it("map stacks parallel branches in the same column without overlap", () => {
     const layout = layoutWorkMap(map, "map");
     const byColumn = new Map<number, number[]>();

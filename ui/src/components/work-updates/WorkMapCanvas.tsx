@@ -119,7 +119,11 @@ export function WorkMapCanvas({
     const short = times.length > 0 && Math.max(...times) - Math.min(...times) < 36 * 60 * 60 * 1000;
     const clock = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
     const ticks: Array<{ x: number; label: string; base: string }> = [];
+    let latest = Number.NEGATIVE_INFINITY;
     [...byColumn.entries()].sort((a, b) => a[0] - b[0]).forEach(([column, at], index) => {
+      // Time only moves forward along the axis; skip a step stamped earlier than one before it.
+      if (at < latest) return;
+      latest = at;
       const base = short ? clock(at) : relativeDayLabel(at, now);
       if (ticks[ticks.length - 1]?.base === base) return;
       const label = short && index === 0 ? `${new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · ${base}` : base;
@@ -140,14 +144,15 @@ export function WorkMapCanvas({
     if (!viewport) return;
     const { clientWidth, clientHeight } = viewport;
     if (!clientWidth || !clientHeight) return;
-    const widthFit = (clientWidth - 32) / contentWidth;
-    const heightFit = (clientHeight - 32) / contentHeight;
-    const allFit = Math.min(1, widthFit, heightFit);
-    const zoom = clampZoom(how === "all" || allFit >= READABLE_ZOOM ? allFit : Math.min(1, widthFit, READABLE_ZOOM));
+    const allFit = Math.min(1, (clientWidth - 32) / contentWidth, (clientHeight - 32) / contentHeight);
+    // Too small to read when everything fits? Open at a readable zoom from the start
+    // (top-left) and let people pan; "Fit to screen" still shows it all.
+    const zoom = clampZoom(how === "all" || allFit >= READABLE_ZOOM ? allFit : READABLE_ZOOM);
     const fitsVertically = contentHeight * zoom <= clientHeight - 32;
+    const fitsHorizontally = contentWidth * zoom <= clientWidth - 32;
     setView({
       zoom,
-      x: Math.max(16, (clientWidth - contentWidth * zoom) / 2),
+      x: fitsHorizontally ? (clientWidth - contentWidth * zoom) / 2 : 16,
       y: fitsVertically ? (clientHeight - contentHeight * zoom) / 2 : 16,
     });
   }, [contentHeight, contentWidth]);
@@ -432,16 +437,52 @@ function NodeCard({
           <span className={cn("inline-flex h-2 w-2 shrink-0 rounded-full", !node.issueIdentifier && "ml-auto")} style={{ background: status.color }} title={status.label} />
         ) : null}
       </span>
-      <span className="wu-wm-title line-clamp-2">{node.title}</span>
+      {/* The title keeps its two lines; nothing below may squeeze it. */}
+      <span className="wu-wm-title line-clamp-2 shrink-0">{node.title}</span>
       {node.items && node.items.length > 0 ? (
-        <span className="mt-auto flex flex-wrap gap-1">
-          {node.items.slice(0, 3).map((item) => <span key={item} className="wu-wm-pill">{item}</span>)}
-          {node.items.length > 3 ? <span className="wu-wm-pill">+{node.items.length - 3}</span> : null}
-        </span>
+        <ItemPills items={node.items} />
       ) : subtitle ? (
-        <span className="mt-auto line-clamp-1 text-xs wu-muted">{subtitle}</span>
+        <span className="mt-auto line-clamp-1 shrink-0 text-xs wu-muted">{subtitle}</span>
       ) : null}
     </button>
+  );
+}
+
+/**
+ * One line of item pills: as many as fit, then "+N". The full list is in the details panel.
+ */
+function ItemPills({ items }: { items: string[] }) {
+  const rowRef = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState(items.length);
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    // Measure at full count, then drop pills until the row (with its "+N") fits on one line.
+    let count = items.length;
+    const pills = Array.from(row.querySelectorAll<HTMLElement>("[data-pill]"));
+    const available = row.clientWidth;
+    const moreWidth = 34;
+    let used = 0;
+    for (let index = 0; index < pills.length; index += 1) {
+      const width = pills[index]!.offsetWidth + 4;
+      const needsMore = index < pills.length - 1;
+      if (used + width + (needsMore ? moreWidth : 0) > available) {
+        count = Math.max(1, index);
+        break;
+      }
+      used += width;
+    }
+    setShown(count);
+  }, [items]);
+  return (
+    <span ref={rowRef} className="relative mt-auto flex min-w-0 shrink-0 flex-nowrap items-center gap-1 overflow-hidden">
+      {items.map((item, index) => (
+        <span key={item} data-pill className="wu-wm-pill max-w-full shrink-0 truncate" style={index < shown ? undefined : { position: "absolute", visibility: "hidden", pointerEvents: "none" }} title={item}>
+          {item}
+        </span>
+      ))}
+      {shown < items.length ? <span className="wu-wm-pill shrink-0">+{items.length - shown}</span> : null}
+    </span>
   );
 }
 

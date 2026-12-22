@@ -4,11 +4,10 @@ import type { WorkMap, WorkMapEdge, WorkMapNode } from "@paperclipai/shared";
  * Lays out a work map two ways from the same graph:
  *
  * - "map": a left-to-right flow. Columns are steps (longest path from where the work
- *   started), rows stack whatever happened at the same step.
- * - "timeline": the same columns, but each lane (agent, routine, registry…) gets its
- *   own row band, so you can read who did what, in order.
- *
- * Both share columns, so a node sits at the same x in either view.
+ *   started); a skill a task used or an output it produced stacks under the task.
+ * - "timeline": swimlanes. Each lane (routine, agent, registry…) is a row with its name
+ *   on the left, stacked top to bottom, and time runs left to right along each row:
+ *   skills and outputs come after the task that used or produced them.
  */
 
 export const WORK_MAP_GEOMETRY = {
@@ -66,8 +65,15 @@ const BACKWARD_KINDS = new Set(["returns"]);
  */
 const ATTACHED_KINDS = new Set(["uses", "produces"]);
 
-/** Column = longest forward path from a source; ties keep the order the builder wrote. */
-export function assignColumns(map: Pick<WorkMap, "nodes" | "edges">): Map<string, number> {
+/**
+ * Column = longest forward path from a source; ties keep the order the builder wrote.
+ * `attachedStep` is how far a skill used / output produced sits from its task: 0 stacks
+ * it in the task's column (map), 1 puts it next in time (timeline).
+ */
+export function assignColumns(
+  map: Pick<WorkMap, "nodes" | "edges">,
+  { attachedStep = 0 }: { attachedStep?: number } = {},
+): Map<string, number> {
   const order = new Map(map.nodes.map((node, index) => [node.id, index]));
   const incoming = new Map<string, Array<{ from: string; step: number }>>();
   for (const edge of map.edges) {
@@ -75,7 +81,7 @@ export function assignColumns(map: Pick<WorkMap, "nodes" | "edges">): Map<string
     if (!order.has(edge.from) || !order.has(edge.to)) continue;
     // Ignore edges the builder wrote "backwards" in node order; they'd make cycles.
     if (order.get(edge.from)! >= order.get(edge.to)!) continue;
-    const step = ATTACHED_KINDS.has(edge.kind) ? 0 : 1;
+    const step = ATTACHED_KINDS.has(edge.kind) ? attachedStep : 1;
     incoming.set(edge.to, [...(incoming.get(edge.to) ?? []), { from: edge.from, step }]);
   }
   const column = new Map<string, number>();
@@ -168,7 +174,7 @@ function placeEdges(map: Pick<WorkMap, "edges">, byId: Map<string, PlacedNode>, 
 
 export function layoutWorkMap(map: WorkMap, mode: "map" | "timeline"): WorkMapLayout {
   const G = WORK_MAP_GEOMETRY;
-  const columns = assignColumns(map);
+  const columns = assignColumns(map, { attachedStep: mode === "timeline" ? 1 : 0 });
   const columnCount = Math.max(0, ...columns.values()) + 1;
   const left = mode === "timeline" ? G.laneLabelWidth + G.pad : G.pad;
   const columnX = Array.from({ length: columnCount }, (_, index) => left + index * (G.nodeWidth + G.colGap));
