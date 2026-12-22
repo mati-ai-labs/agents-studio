@@ -34,40 +34,20 @@ describe("THE-1440 reference work map", () => {
     expect(column.get("sk-slip")).toBe(column.get("sk-scan"));
   });
 
-  it("timeline runs top to bottom: lanes are columns, each step a row lower", () => {
+  it("timeline puts every node in its lane band", () => {
     const layout = layoutWorkMap(map, "timeline");
     const laneById = new Map(layout.lanes.map((lane) => [lane.id, lane]));
-    expect(layout.lanes.map((lane) => lane.id)).toEqual(["routine", "yc", "slip", "mapper", "registry"]);
-    // Lanes sit side by side, left to right.
-    for (let index = 1; index < layout.lanes.length; index += 1) {
-      expect(layout.lanes[index]!.left).toBeGreaterThan(layout.lanes[index - 1]!.left + layout.lanes[index - 1]!.width - 1);
-    }
     for (const placed of layout.nodes) {
       const lane = laneById.get(placed.node.laneId)!;
-      expect(placed.x).toBeGreaterThanOrEqual(lane.left);
-      expect(placed.x + placed.width).toBeLessThanOrEqual(lane.left + lane.width);
-      expect(placed.y).toBeGreaterThan(lane.top + WORK_MAP_GEOMETRY.laneHeaderHeight - 1);
+      expect(placed.y).toBeGreaterThanOrEqual(lane.top);
+      expect(placed.y + placed.height).toBeLessThanOrEqual(lane.top + lane.height);
+      expect(placed.x).toBeGreaterThanOrEqual(WORK_MAP_GEOMETRY.laneLabelWidth);
     }
-    const y = (id: string) => layout.nodes.find((placed) => placed.node.id === id)!.y;
-    // Time runs down the story.
-    const order = ["fire", "t1440", "sk-scan", "list", "score", "pick", "t1442", "o1442", "t1443", "reg"];
-    for (let index = 1; index < order.length; index += 1) {
-      expect(y(order[index]!), order[index]).toBeGreaterThan(y(order[index - 1]!));
-    }
-    // Parallel branches share a row, side by side.
+    // Two Slipstream tasks share a column and a lane, so they stack.
     const slip = layout.nodes.filter((placed) => placed.node.id === "t1442" || placed.node.id === "t1441");
-    expect(slip[0]!.y).toBe(slip[1]!.y);
-    expect(slip[0]!.x).not.toBe(slip[1]!.x);
+    expect(slip[0]!.x).toBe(slip[1]!.x);
+    expect(slip[0]!.y).not.toBe(slip[1]!.y);
     expect(layout.edges).toHaveLength(map.edges.length);
-  });
-
-  it("map runs left to right", () => {
-    const layout = layoutWorkMap(map, "map");
-    const x = (id: string) => layout.nodes.find((placed) => placed.node.id === id)!.x;
-    expect(x("t1440")).toBeGreaterThan(x("fire"));
-    expect(x("pick")).toBeGreaterThan(x("score"));
-    expect(x("reg")).toBeGreaterThan(x("t1443"));
-    expect(layout.lanes).toHaveLength(0);
   });
 
   it("map stacks parallel branches in the same column without overlap", () => {

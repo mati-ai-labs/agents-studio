@@ -106,33 +106,30 @@ export function WorkMapCanvas({
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
   const now = Date.now();
 
-  // Time axis for the timeline (down the left): earliest dated card per row, as clock times for short runs.
+  // Axis for the timeline: earliest dated card per column, as clock times for short runs.
   const axis = useMemo(() => {
-    if (mode !== "timeline") return [] as Array<{ y: number; label: string }>;
-    const byRow = new Map<number, number>();
+    if (mode !== "timeline") return [] as Array<{ x: number; label: string }>;
+    const byColumn = new Map<number, number>();
     for (const placed of layout.nodes) {
       const at = placed.node.at ? Date.parse(placed.node.at) : Number.NaN;
       if (Number.isNaN(at)) continue;
-      byRow.set(placed.column, Math.min(byRow.get(placed.column) ?? at, at));
+      byColumn.set(placed.column, Math.min(byColumn.get(placed.column) ?? at, at));
     }
-    const times = [...byRow.values()];
+    const times = [...byColumn.values()];
     const short = times.length > 0 && Math.max(...times) - Math.min(...times) < 36 * 60 * 60 * 1000;
     const clock = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-    const ticks: Array<{ y: number; label: string; base: string }> = [];
-    let latest = Number.NEGATIVE_INFINITY;
-    [...byRow.entries()].sort((a, b) => a[0] - b[0]).forEach(([row, at], index) => {
-      // Time only moves forward down the axis; skip a row stamped earlier than one above it.
-      if (at < latest) return;
-      latest = at;
+    const ticks: Array<{ x: number; label: string; base: string }> = [];
+    [...byColumn.entries()].sort((a, b) => a[0] - b[0]).forEach(([column, at], index) => {
       const base = short ? clock(at) : relativeDayLabel(at, now);
       if (ticks[ticks.length - 1]?.base === base) return;
-      const label = short && index === 0 ? `${new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}\n${base}` : base;
-      ticks.push({ y: layout.rowY[row]! + WORK_MAP_GEOMETRY.nodeHeight / 2, label, base });
+      const label = short && index === 0 ? `${new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · ${base}` : base;
+      ticks.push({ x: layout.columnX[column]! + WORK_MAP_GEOMETRY.nodeWidth / 2, label, base });
     });
     return ticks;
   }, [layout, mode, now]);
+  const axisHeight = axis.length > 0 ? 48 : 0;
   const contentWidth = layout.width;
-  const contentHeight = layout.height;
+  const contentHeight = layout.height + axisHeight;
 
   /**
    * "all": everything on screen. "readable": the same, unless that would shrink text
@@ -254,8 +251,8 @@ export function WorkMapCanvas({
             const meta = laneById.get(lane.id);
             return (
               <Fragment key={lane.id}>
-                <div aria-hidden="true" className={cn("wu-lane absolute", index % 2 === 1 && "wu-lane-alt")} style={{ left: lane.left, width: lane.width, top: lane.top, height: lane.height }} />
-                {meta ? <LaneHeader lane={meta} left={lane.left} width={lane.width} top={lane.top} /> : null}
+                <div aria-hidden="true" className={cn("wu-lane absolute left-0 right-0", index % 2 === 1 && "wu-lane-alt")} style={{ top: lane.top, height: lane.height }} />
+                {meta ? <LaneLabel lane={meta} top={lane.top} height={lane.height} /> : null}
               </Fragment>
             );
           })}
@@ -305,18 +302,14 @@ export function WorkMapCanvas({
           ))}
 
           {axis.length > 0 ? (
-            <div className="absolute" style={{ left: WORK_MAP_GEOMETRY.pad, top: 0, width: WORK_MAP_GEOMETRY.axisWidth - 16, height: layout.height }}>
-              <div
-                className="absolute"
-                style={{ right: 10, top: layout.rowY[0], bottom: WORK_MAP_GEOMETRY.pad + WORK_MAP_GEOMETRY.lanePadding, borderRight: "1.5px solid var(--wu-border-strong)" }}
-              />
+            <div className="absolute left-0 right-0" style={{ top: layout.height + 6, height: axisHeight }}>
+              <div className="absolute" style={{ left: WORK_MAP_GEOMETRY.laneLabelWidth, right: 24, top: 9, borderTop: "1.5px solid var(--wu-border-strong)" }} />
               {axis.map((tick) => (
-                <Fragment key={`${tick.y}-${tick.label}`}>
-                  <div className="absolute rounded-full" style={{ right: 6, top: tick.y - 4, width: 9, height: 9, background: "var(--wu-surface)", border: "2px solid var(--wu-arrow)" }} />
-                  <span className="absolute -translate-y-1/2 whitespace-pre text-right text-xs font-medium leading-4 wu-text-2" style={{ right: 22, top: tick.y }}>{tick.label}</span>
+                <Fragment key={`${tick.x}-${tick.label}`}>
+                  <div className="absolute rounded-full" style={{ left: tick.x - 4, top: 5, width: 8, height: 8, background: "var(--wu-surface)", border: "2px solid var(--wu-arrow)" }} />
+                  <span className="absolute -translate-x-1/2 whitespace-nowrap text-xs font-medium wu-text-2" style={{ left: tick.x, top: 22 }}>{tick.label}</span>
                 </Fragment>
               ))}
-              <span className="absolute text-[10.5px] font-bold uppercase tracking-[.08em] wu-muted" style={{ right: 22, top: WORK_MAP_GEOMETRY.pad + 22 }}>Time ↓</span>
             </div>
           ) : null}
         </div>
@@ -452,14 +445,10 @@ function NodeCard({
   );
 }
 
-function LaneHeader({ lane, left, width, top }: { lane: WorkMapLane; left: number; width: number; top: number }) {
+function LaneLabel({ lane, top, height }: { lane: WorkMapLane; top: number; height: number }) {
   const isActor = lane.kind === "agent" || lane.kind === "human";
   return (
-    <div
-      className="wu-lane-header absolute flex items-center gap-2.5 px-4"
-      style={{ left, width, top, height: WORK_MAP_GEOMETRY.laneHeaderHeight }}
-      title={[lane.label, lane.subtitle, lane.issueIdentifier].filter(Boolean).join(" · ")}
-    >
+    <div className="absolute flex items-center gap-2.5" style={{ left: 18, top: top + height / 2 - 20, width: WORK_MAP_GEOMETRY.laneLabelWidth - 30 }} title={lane.label}>
       {isActor ? (
         <Avatar name={lane.label} colorKey={lane.agentId ?? lane.id} />
       ) : (
@@ -468,8 +457,8 @@ function LaneHeader({ lane, left, width, top }: { lane: WorkMapLane; left: numbe
         </span>
       )}
       <span className="flex min-w-0 flex-col leading-tight">
-        <b className="truncate text-[13.5px] font-semibold">{lane.label}</b>
-        <span className="truncate text-[11.5px] wu-muted">{[lane.subtitle, lane.issueIdentifier].filter(Boolean).join(" · ") || lane.kind}</span>
+        <b className="line-clamp-2 text-[13px] font-semibold">{lane.label}</b>
+        <span className="truncate text-[11px] wu-muted">{[lane.subtitle, lane.issueIdentifier].filter(Boolean).join(" · ") || lane.kind}</span>
       </span>
     </div>
   );
