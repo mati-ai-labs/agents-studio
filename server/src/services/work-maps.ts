@@ -588,20 +588,20 @@ const EXAMPLE_MAP = {
     { id: "registry", kind: "registry", label: "Venture pipeline registry", issueIdentifier: "THE-1409" },
   ],
   nodes: [
-    { id: "fire", laneId: "routine", kind: "trigger", title: "Routine fired", at: "2026-12-15T09:00:00Z" },
-    { id: "t1440", laneId: "yc", kind: "task", title: "Weekly YC and emerging venture scan", issueIdentifier: "THE-1440", status: "done" },
-    { id: "s1", laneId: "yc", kind: "skill", title: "emerging-venture-scan", ref: "emerging-venture-scan" },
-    { id: "s2", laneId: "yc", kind: "skill", title: "slipstream-startup-innovation", ref: "slipstream-startup-innovation" },
-    { id: "list", laneId: "yc", kind: "output", title: "Fast-growing YC companies", ref: "yc-companies", detail: "Document on THE-1440" },
-    { id: "score", laneId: "yc", kind: "step", title: "Scored the companies", detail: "emerging-venture-scan rubric" },
-    { id: "pick", laneId: "yc", kind: "decision", title: "2 worth running Slipstream", items: ["MD Hub", "Ember"] },
-    { id: "t1442", laneId: "slip", kind: "task", title: "Slipstream: MD Hub", issueIdentifier: "THE-1442", status: "done" },
-    { id: "t1441", laneId: "slip", kind: "task", title: "Slipstream: Ember", issueIdentifier: "THE-1441", status: "done" },
-    { id: "p1442", laneId: "slip", kind: "output", title: "MD Hub partner candidates" },
-    { id: "p1441", laneId: "slip", kind: "output", title: "Ember partner candidates" },
-    { id: "t1443", laneId: "pub", kind: "publish", title: "Add MD Hub ventures to registry", issueIdentifier: "THE-1443", status: "done" },
-    { id: "t1444", laneId: "pub", kind: "publish", title: "Add Ember ventures to registry", issueIdentifier: "THE-1444", status: "done" },
-    { id: "reg", laneId: "registry", kind: "result", title: "Ventures added to the pipeline", issueIdentifier: "THE-1409" },
+    { id: "fire", laneId: "routine", kind: "trigger", title: "Weekly scan started", at: "2026-12-15T09:00:00Z", detail: "The weekly YC & Emerging Ventures Scan routine ran on its Monday schedule and opened a task for this week's scan." },
+    { id: "t1440", laneId: "yc", kind: "task", title: "Weekly YC & Emerging Ventures Scan", issueIdentifier: "THE-1440", status: "done", detail: "The YC Analysis Agent took this week's scan: find fast-growing young YC companies worth a closer look as possible partners." },
+    { id: "s1", laneId: "yc", kind: "skill", title: "emerging-ventures-scan", ref: "emerging-venture-scan", detail: "The agent's playbook for finding and filtering promising YC companies: which batches to pull, how to spot real growth, and how to rank them." },
+    { id: "s2", laneId: "yc", kind: "skill", title: "slipstream-startup-innovation", ref: "slipstream-startup-innovation", detail: "The playbook for a deep dive on one company: map who it competes with, which incumbents could partner with it, and the pain points they share." },
+    { id: "list", laneId: "yc", kind: "output", title: "Listed fast-growing YC companies", ref: "yc-companies", detail: "Pulled the last 11 YC batches and kept the companies with real traction. Saved the list as this week's report so the shortlist can be traced back." },
+    { id: "score", laneId: "yc", kind: "step", title: "Scored the shortlisted companies", detail: "Rated each shortlisted company on growth, fit with our bets and partner potential. Healthcare admin came out as this week's strongest theme." },
+    { id: "pick", laneId: "yc", kind: "decision", title: "Picked 2 companies for a deep dive", items: ["MD Hub", "Ember"], detail: "Only mdhub and Ember scored high enough to be worth a full Slipstream deep dive, so the agent started one for each." },
+    { id: "t1442", laneId: "slip", kind: "task", title: "Deep dive on mdhub", issueIdentifier: "THE-1442", status: "done", detail: "Researched mdhub's market and listed the established companies that could partner with it, along with the problems they'd solve together." },
+    { id: "t1441", laneId: "slip", kind: "task", title: "Deep dive on Ember", issueIdentifier: "THE-1441", status: "done", detail: "Researched Ember's market and listed the established companies that could partner with it, along with the problems they'd solve together." },
+    { id: "p1442", laneId: "slip", kind: "output", title: "mdhub partner candidates", detail: "15 possible partners for mdhub, each with why it fits, the first ask, and a contact to approach." },
+    { id: "p1441", laneId: "slip", kind: "output", title: "Ember partner candidates", detail: "14 possible partners for Ember, each with why it fits, the first ask, and a contact to approach." },
+    { id: "t1443", laneId: "pub", kind: "publish", title: "Added mdhub's partners to the registry", issueIdentifier: "THE-1443", status: "done", detail: "The deep dive didn't have permission to edit the shared registry, so a helper task with access added mdhub's partners and pain points to it." },
+    { id: "t1444", laneId: "pub", kind: "publish", title: "Added Ember's partners to the registry", issueIdentifier: "THE-1444", status: "done", detail: "Same for Ember: a helper task with registry access merged Ember's partners and pain points into it." },
+    { id: "reg", laneId: "registry", kind: "result", title: "Registry updated with both companies", issueIdentifier: "THE-1409", detail: "The shared Partner & Pain-Point Registry now includes the new partners and pain points from both deep dives, ready for the venture pipeline." },
   ],
   edges: [
     { from: "fire", to: "t1440", kind: "creates" },
@@ -669,6 +669,16 @@ Not just the issue tree. Show the real sequence of work:
 
 Leave out chatter: heartbeats with no progress, status pings, duplicate comments. If you can't confirm something from the history, leave it out rather than guessing.
 
+## Write for people who weren't there
+
+This map is how people **understand what happened**. They are not engineers and don't know how Agent Studio works inside. So:
+
+- **Every node needs a \`detail\`: 2–4 plain-English sentences** saying what this step actually did, why, and what came out of it, with the specifics (names, counts, findings, decisions). For example: *"Read the YC directory for the last 11 batches and kept companies growing fastest in healthcare admin. Ended with a shortlist of 8 to score."* Not: *"Run ea4fd018 succeeded; wrote document report."*
+- **Titles are short, plain actions**: "Scored the 8 shortlisted companies", not "Step: score".
+- **No platform jargon** in titles, details or edge labels: no runs, heartbeats, checkouts, wakeups, API calls, status codes, document keys, issue statuses, or IDs in prose. Say "didn't have permission to edit the registry", not "403". Say "saved the company list as a report", not "upserted document \`report\`". (Issue identifiers go in \`issueIdentifier\`, file or document names in \`ref\`, and run ids in \`runId\`; the UI shows those separately.)
+- **\`items\`** are only for short lists that matter at a glance (companies picked, files produced): at most 6, each a few words.
+- **Edge labels** are a few plain words ("mdhub", "no registry access"), or leave them out.
+
 ## Evidence collected for you
 
 ### Issues in this work${evidence.truncated ? " (truncated — the tree is large; focus on what matters)" : ""}
@@ -710,8 +720,8 @@ Read the transcripts of the main runs. That's where you'll find the skills used 
   nodes: Array<{                  // what happened (max 80)
     id: string, laneId: string,
     kind: "trigger" | "task" | "skill" | "step" | "decision" | "output" | "handoff" | "publish" | "blocked" | "result",
-    title: string,                // short, e.g. "Scored the companies"
-    detail?: string,              // one line of context
+    title: string,                // short plain action, e.g. "Scored the 8 shortlisted companies"
+    detail: string,               // 2–4 plain-English sentences: what it did, why, what came out
     status?: "done" | "failed" | "running" | "waiting" | "skipped",
     at?: ISO date, endAt?: ISO date,
     issueId?: uuid, issueIdentifier?: string, runId?: uuid,

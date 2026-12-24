@@ -302,7 +302,7 @@ describe("WorkUpdatesInboxView (Option 5)", () => {
     ]) {
       expect(text, title).toContain(title);
     }
-    expect(text).toContain("403 on registry");
+    expect(text).toContain("no registry access");
     expect(text).toContain("Partner rows added to THE-1409");
 
     await act(async () => {

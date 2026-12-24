@@ -2,51 +2,311 @@
   "version": 1,
   "summary": "The weekly YC & Emerging Ventures Scan routine logged THE-1440. The YC Analysis Agent pulled 11 YC batches with its two skills, wrote the company list, scored the healthcare-admin bet and picked mdhub and Ember for Slipstream. Both Slipstream runs were refused write access to the THE-1409 registry, so each handed its partner rows to a child that wrote them in.",
   "lanes": [
-    { "id": "routine", "kind": "routine", "label": "Weekly YC & Emerging Ventures Scan", "subtitle": "Routine · Mondays" },
-    { "id": "yc", "kind": "agent", "label": "YC Analysis Agent", "agentId": "da708abb-4aa1-4d0a-a426-d199f82a2faa", "issueIdentifier": "THE-1440" },
-    { "id": "slip", "kind": "agent", "label": "Slipstream runs", "subtitle": "YC Analysis Agent", "agentId": "da708abb-4aa1-4d0a-a426-d199f82a2faa", "issueIdentifier": "THE-1441 · THE-1442" },
-    { "id": "mapper", "kind": "agent", "label": "Market → Concept Mapper", "agentId": "a0147f75-193e-4d7b-be6d-f74f3bb8b3b5", "issueIdentifier": "THE-1443 · THE-1444" },
-    { "id": "registry", "kind": "registry", "label": "Partner & Pain-Point Registry", "issueId": "3125b6cf-ed38-41bc-b429-6d085672a4f0", "issueIdentifier": "THE-1409" }
+    {
+      "id": "routine",
+      "kind": "routine",
+      "label": "Weekly YC & Emerging Ventures Scan",
+      "subtitle": "Routine \u00b7 Mondays"
+    },
+    {
+      "id": "yc",
+      "kind": "agent",
+      "label": "YC Analysis Agent",
+      "agentId": "da708abb-4aa1-4d0a-a426-d199f82a2faa",
+      "issueIdentifier": "THE-1440"
+    },
+    {
+      "id": "slip",
+      "kind": "agent",
+      "label": "Slipstream runs",
+      "subtitle": "YC Analysis Agent",
+      "agentId": "da708abb-4aa1-4d0a-a426-d199f82a2faa",
+      "issueIdentifier": "THE-1441 \u00b7 THE-1442"
+    },
+    {
+      "id": "mapper",
+      "kind": "agent",
+      "label": "Market \u2192 Concept Mapper",
+      "agentId": "a0147f75-193e-4d7b-be6d-f74f3bb8b3b5",
+      "issueIdentifier": "THE-1443 \u00b7 THE-1444"
+    },
+    {
+      "id": "registry",
+      "kind": "registry",
+      "label": "Partner & Pain-Point Registry",
+      "issueId": "3125b6cf-ed38-41bc-b429-6d085672a4f0",
+      "issueIdentifier": "THE-1409"
+    }
   ],
   "nodes": [
-    { "id": "fire", "laneId": "routine", "kind": "trigger", "title": "Routine fired", "detail": "Monday run, week 2", "at": "2026-12-21T04:30:25Z", "status": "done" },
-    { "id": "t1440", "laneId": "yc", "kind": "task", "title": "Weekly YC & Emerging Ventures Scan", "status": "done", "at": "2026-12-21T04:30:26Z", "endAt": "2026-12-21T04:36:35Z", "issueId": "edd9c17d-e5a1-405c-ab26-dd388963c271", "issueIdentifier": "THE-1440", "runId": "ea4fd018-97de-4850-973a-8abb86a8b3df" },
-    { "id": "sk-scan", "laneId": "yc", "kind": "skill", "title": "emerging-ventures-scan", "detail": "Find and filter fast-growing YC companies", "ref": "emerging-ventures-scan", "at": "2026-12-21T04:30:40Z" },
-    { "id": "sk-slip", "laneId": "yc", "kind": "skill", "title": "slipstream-startup-innovation", "detail": "Partner-arbitrage deep dive", "ref": "slipstream-startup-innovation", "at": "2026-12-21T04:30:40Z" },
-    { "id": "list", "laneId": "yc", "kind": "output", "title": "Fast-growing YC companies", "detail": "11 batches · Winter 2027 grew 29 → 34", "ref": "report", "status": "done", "at": "2026-12-21T04:36:30Z", "issueId": "edd9c17d-e5a1-405c-ab26-dd388963c271", "issueIdentifier": "THE-1440" },
-    { "id": "score", "laneId": "yc", "kind": "step", "title": "Scored the candidates", "detail": "8 screened on BET-08 healthcare admin", "status": "done", "at": "2026-12-21T04:35:00Z" },
-    { "id": "pick", "laneId": "yc", "kind": "decision", "title": "2 worth running Slipstream", "items": ["mdhub", "Ember"], "status": "done", "at": "2026-12-21T04:35:50Z" },
-    { "id": "t1442", "laneId": "slip", "kind": "task", "title": "Slipstream: mdhub (mdhub.ai)", "status": "done", "at": "2026-12-21T04:35:57Z", "endAt": "2026-12-21T04:44:24Z", "issueId": "a2a180e2-57b8-492d-b2b8-e5a4c4dcc848", "issueIdentifier": "THE-1442", "runId": "ec3fb50e-a289-48a3-b39d-6971916a132c" },
-    { "id": "t1441", "laneId": "slip", "kind": "task", "title": "Slipstream: Ember (embercopilot.ai)", "status": "done", "at": "2026-12-21T04:35:57Z", "endAt": "2026-12-21T04:45:49Z", "issueId": "7aae2018-b733-48d6-af54-a348de76e0e1", "issueIdentifier": "THE-1441", "runId": "25b1b948-15ab-422b-9fd6-b6c781197a5e" },
-    { "id": "o1442", "laneId": "slip", "kind": "output", "title": "15 partner candidates", "detail": "partner-candidates + pain points", "ref": "partner-candidates", "status": "done", "at": "2026-12-21T04:43:42Z", "issueId": "a2a180e2-57b8-492d-b2b8-e5a4c4dcc848", "issueIdentifier": "THE-1442" },
-    { "id": "o1441", "laneId": "slip", "kind": "output", "title": "14 partner candidates", "detail": "partner-candidates + pain points", "ref": "partner-candidates", "status": "done", "at": "2026-12-21T04:45:11Z", "issueId": "7aae2018-b733-48d6-af54-a348de76e0e1", "issueIdentifier": "THE-1441" },
-    { "id": "t1443", "laneId": "mapper", "kind": "publish", "title": "Apply mdhub rows to the registry", "status": "done", "at": "2026-12-21T04:44:11Z", "endAt": "2026-12-21T04:46:18Z", "issueId": "9534ee3b-3673-420c-8f6c-e4c5cc859463", "issueIdentifier": "THE-1443", "runId": "51a130d3-8152-47be-8989-c240751a0dd9" },
-    { "id": "t1444", "laneId": "mapper", "kind": "publish", "title": "Merge Ember rows into the registry", "status": "done", "at": "2026-12-21T04:45:34Z", "endAt": "2026-12-21T04:46:51Z", "issueId": "41be970b-3000-4013-bbb7-8cbed4feded2", "issueIdentifier": "THE-1444", "runId": "8c36f274-4bf2-4105-bd26-7586fae347a3" },
-    { "id": "reg", "laneId": "registry", "kind": "result", "title": "Partners & pain points updated", "detail": "partners + pain-points, revisions 8–9", "status": "done", "at": "2026-12-21T04:46:47Z", "issueId": "3125b6cf-ed38-41bc-b429-6d085672a4f0", "issueIdentifier": "THE-1409" }
+    {
+      "id": "fire",
+      "laneId": "routine",
+      "kind": "trigger",
+      "title": "Routine fired",
+      "detail": "The weekly YC & Emerging Ventures Scan routine ran on its Monday schedule and opened a task for this week's scan.",
+      "at": "2026-12-21T04:30:25Z",
+      "status": "done"
+    },
+    {
+      "id": "t1440",
+      "laneId": "yc",
+      "kind": "task",
+      "title": "Weekly YC & Emerging Ventures Scan",
+      "status": "done",
+      "at": "2026-12-21T04:30:26Z",
+      "endAt": "2026-12-21T04:36:35Z",
+      "issueId": "edd9c17d-e5a1-405c-ab26-dd388963c271",
+      "issueIdentifier": "THE-1440",
+      "runId": "ea4fd018-97de-4850-973a-8abb86a8b3df",
+      "detail": "The YC Analysis Agent took this week's scan: find fast-growing young YC companies worth a closer look as possible partners."
+    },
+    {
+      "id": "sk-scan",
+      "laneId": "yc",
+      "kind": "skill",
+      "title": "emerging-ventures-scan",
+      "detail": "The agent's playbook for finding and filtering promising YC companies: which batches to pull, how to spot real growth, and how to rank them.",
+      "ref": "emerging-ventures-scan",
+      "at": "2026-12-21T04:30:40Z"
+    },
+    {
+      "id": "sk-slip",
+      "laneId": "yc",
+      "kind": "skill",
+      "title": "slipstream-startup-innovation",
+      "detail": "The playbook for a deep dive on one company: map who it competes with, which incumbents could partner with it, and the pain points they share.",
+      "ref": "slipstream-startup-innovation",
+      "at": "2026-12-21T04:30:40Z"
+    },
+    {
+      "id": "list",
+      "laneId": "yc",
+      "kind": "output",
+      "title": "Fast-growing YC companies",
+      "detail": "Pulled the last 11 YC batches and kept the companies with real traction. Saved the list as this week's report so the shortlist can be traced back.",
+      "ref": "report",
+      "status": "done",
+      "at": "2026-12-21T04:36:30Z",
+      "issueId": "edd9c17d-e5a1-405c-ab26-dd388963c271",
+      "issueIdentifier": "THE-1440"
+    },
+    {
+      "id": "score",
+      "laneId": "yc",
+      "kind": "step",
+      "title": "Scored the candidates",
+      "detail": "Rated each shortlisted company on growth, fit with our bets and partner potential. Healthcare admin came out as this week's strongest theme.",
+      "status": "done",
+      "at": "2026-12-21T04:35:00Z"
+    },
+    {
+      "id": "pick",
+      "laneId": "yc",
+      "kind": "decision",
+      "title": "2 worth running Slipstream",
+      "items": [
+        "mdhub",
+        "Ember"
+      ],
+      "status": "done",
+      "at": "2026-12-21T04:35:50Z",
+      "detail": "Only mdhub and Ember scored high enough to be worth a full Slipstream deep dive, so the agent started one for each."
+    },
+    {
+      "id": "t1442",
+      "laneId": "slip",
+      "kind": "task",
+      "title": "Slipstream: mdhub (mdhub.ai)",
+      "status": "done",
+      "at": "2026-12-21T04:35:57Z",
+      "endAt": "2026-12-21T04:44:24Z",
+      "issueId": "a2a180e2-57b8-492d-b2b8-e5a4c4dcc848",
+      "issueIdentifier": "THE-1442",
+      "runId": "ec3fb50e-a289-48a3-b39d-6971916a132c",
+      "detail": "Researched mdhub's market and listed the established companies that could partner with it, along with the problems they'd solve together."
+    },
+    {
+      "id": "t1441",
+      "laneId": "slip",
+      "kind": "task",
+      "title": "Slipstream: Ember (embercopilot.ai)",
+      "status": "done",
+      "at": "2026-12-21T04:35:57Z",
+      "endAt": "2026-12-21T04:45:49Z",
+      "issueId": "7aae2018-b733-48d6-af54-a348de76e0e1",
+      "issueIdentifier": "THE-1441",
+      "runId": "25b1b948-15ab-422b-9fd6-b6c781197a5e",
+      "detail": "Researched Ember's market and listed the established companies that could partner with it, along with the problems they'd solve together."
+    },
+    {
+      "id": "o1442",
+      "laneId": "slip",
+      "kind": "output",
+      "title": "15 partner candidates",
+      "detail": "15 possible partners for mdhub, each with why it fits, the first ask, and a contact to approach.",
+      "ref": "partner-candidates",
+      "status": "done",
+      "at": "2026-12-21T04:43:42Z",
+      "issueId": "a2a180e2-57b8-492d-b2b8-e5a4c4dcc848",
+      "issueIdentifier": "THE-1442"
+    },
+    {
+      "id": "o1441",
+      "laneId": "slip",
+      "kind": "output",
+      "title": "14 partner candidates",
+      "detail": "14 possible partners for Ember, each with why it fits, the first ask, and a contact to approach.",
+      "ref": "partner-candidates",
+      "status": "done",
+      "at": "2026-12-21T04:45:11Z",
+      "issueId": "7aae2018-b733-48d6-af54-a348de76e0e1",
+      "issueIdentifier": "THE-1441"
+    },
+    {
+      "id": "t1443",
+      "laneId": "mapper",
+      "kind": "publish",
+      "title": "Apply mdhub rows to the registry",
+      "status": "done",
+      "at": "2026-12-21T04:44:11Z",
+      "endAt": "2026-12-21T04:46:18Z",
+      "issueId": "9534ee3b-3673-420c-8f6c-e4c5cc859463",
+      "issueIdentifier": "THE-1443",
+      "runId": "51a130d3-8152-47be-8989-c240751a0dd9",
+      "detail": "The deep dive didn't have permission to edit the shared registry, so a helper task with access added mdhub's partners and pain points to it."
+    },
+    {
+      "id": "t1444",
+      "laneId": "mapper",
+      "kind": "publish",
+      "title": "Merge Ember rows into the registry",
+      "status": "done",
+      "at": "2026-12-21T04:45:34Z",
+      "endAt": "2026-12-21T04:46:51Z",
+      "issueId": "41be970b-3000-4013-bbb7-8cbed4feded2",
+      "issueIdentifier": "THE-1444",
+      "runId": "8c36f274-4bf2-4105-bd26-7586fae347a3",
+      "detail": "Same for Ember: a helper task with registry access merged Ember's partners and pain points into it."
+    },
+    {
+      "id": "reg",
+      "laneId": "registry",
+      "kind": "result",
+      "title": "Partners & pain points updated",
+      "detail": "The shared Partner & Pain-Point Registry now includes the new partners and pain points from both deep dives, ready for the venture pipeline.",
+      "status": "done",
+      "at": "2026-12-21T04:46:47Z",
+      "issueId": "3125b6cf-ed38-41bc-b429-6d085672a4f0",
+      "issueIdentifier": "THE-1409"
+    }
   ],
   "edges": [
-    { "from": "fire", "to": "t1440", "kind": "creates" },
-    { "from": "t1440", "to": "sk-scan", "kind": "uses" },
-    { "from": "t1440", "to": "sk-slip", "kind": "uses" },
-    { "from": "sk-scan", "to": "list", "kind": "produces" },
-    { "from": "list", "to": "score", "kind": "flow" },
-    { "from": "score", "to": "pick", "kind": "flow" },
-    { "from": "pick", "to": "t1442", "kind": "creates", "label": "mdhub" },
-    { "from": "pick", "to": "t1441", "kind": "creates", "label": "Ember" },
-    { "from": "sk-slip", "to": "t1442", "kind": "uses" },
-    { "from": "sk-slip", "to": "t1441", "kind": "uses" },
-    { "from": "t1442", "to": "o1442", "kind": "produces" },
-    { "from": "t1441", "to": "o1441", "kind": "produces" },
-    { "from": "o1442", "to": "t1443", "kind": "creates", "label": "403 on registry" },
-    { "from": "o1441", "to": "t1444", "kind": "creates", "label": "403 on registry" },
-    { "from": "t1443", "to": "reg", "kind": "writes" },
-    { "from": "t1444", "to": "reg", "kind": "writes" }
+    {
+      "from": "fire",
+      "to": "t1440",
+      "kind": "creates"
+    },
+    {
+      "from": "t1440",
+      "to": "sk-scan",
+      "kind": "uses"
+    },
+    {
+      "from": "t1440",
+      "to": "sk-slip",
+      "kind": "uses"
+    },
+    {
+      "from": "sk-scan",
+      "to": "list",
+      "kind": "produces"
+    },
+    {
+      "from": "list",
+      "to": "score",
+      "kind": "flow"
+    },
+    {
+      "from": "score",
+      "to": "pick",
+      "kind": "flow"
+    },
+    {
+      "from": "pick",
+      "to": "t1442",
+      "kind": "creates",
+      "label": "mdhub"
+    },
+    {
+      "from": "pick",
+      "to": "t1441",
+      "kind": "creates",
+      "label": "Ember"
+    },
+    {
+      "from": "sk-slip",
+      "to": "t1442",
+      "kind": "uses"
+    },
+    {
+      "from": "sk-slip",
+      "to": "t1441",
+      "kind": "uses"
+    },
+    {
+      "from": "t1442",
+      "to": "o1442",
+      "kind": "produces"
+    },
+    {
+      "from": "t1441",
+      "to": "o1441",
+      "kind": "produces"
+    },
+    {
+      "from": "o1442",
+      "to": "t1443",
+      "kind": "creates",
+      "label": "no registry access"
+    },
+    {
+      "from": "o1441",
+      "to": "t1444",
+      "kind": "creates",
+      "label": "no registry access"
+    },
+    {
+      "from": "t1443",
+      "to": "reg",
+      "kind": "writes"
+    },
+    {
+      "from": "t1444",
+      "to": "reg",
+      "kind": "writes"
+    }
   ],
   "stats": [
-    { "label": "YC batches pulled", "value": "11" },
-    { "label": "Candidates screened", "value": "8" },
-    { "label": "Slipstream runs", "value": "2" },
-    { "label": "Partner rows added to THE-1409", "value": "29" },
-    { "label": "Start to registry", "value": "~16 min" }
+    {
+      "label": "YC batches pulled",
+      "value": "11"
+    },
+    {
+      "label": "Candidates screened",
+      "value": "8"
+    },
+    {
+      "label": "Slipstream runs",
+      "value": "2"
+    },
+    {
+      "label": "Partner rows added to THE-1409",
+      "value": "29"
+    },
+    {
+      "label": "Start to registry",
+      "value": "~16 min"
+    }
   ]
 }

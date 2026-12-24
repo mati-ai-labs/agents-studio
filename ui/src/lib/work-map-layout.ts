@@ -5,8 +5,8 @@ import type { WorkMap, WorkMapEdge, WorkMapNode } from "@paperclipai/shared";
  *
  * - "map": a left-to-right flow. Columns are steps (longest path from where the work
  *   started); a skill a task used or an output it produced stacks under the task.
- * - "timeline": top to bottom. Each lane (routine, agent, registry…) is a column with
- *   its name on top, and time runs down: every step sits a row below the one before.
+ * - "timeline": top to bottom. Time runs down: every step is a row below the one
+ *   before, and each row names the agent (or routine, registry…) doing it on the left.
  */
 
 export const WORK_MAP_GEOMETRY = {
@@ -22,9 +22,10 @@ export const WORK_MAP_GEOMETRY = {
   laneGap: 12,
   pad: 24,
   /** Vertical timeline: space between rows (steps), lane header, time axis. */
-  timelineRowGap: 52,
-  laneHeaderHeight: 64,
-  axisWidth: 112,
+  timelineRowGap: 40,
+  rowPadding: 14,
+  /** Timeline: the agent column on the left of every row. */
+  agentColumnWidth: 230,
 } as const;
 
 export interface PlacedNode {
@@ -46,10 +47,14 @@ export interface PlacedEdge {
 
 export interface PlacedLane {
   id: string;
+  /** The lane (agent, routine, registry…) this row belongs to. */
+  laneId: string;
   left: number;
   width: number;
   top: number;
   height: number;
+  /** Earliest time stamped on the row's cards, if any (ISO). */
+  at: string | null;
 }
 
 export interface WorkMapLayout {
@@ -167,9 +172,9 @@ function edgePath(from: PlacedNode, to: PlacedNode, kind: WorkMapEdge["kind"], c
 }
 
 /** Timeline edges run downward: out of a card's bottom, into the next card's top. */
-function verticalEdgePath(from: PlacedNode, to: PlacedNode, laneLeft: Map<string, number>) {
+function verticalEdgePath(from: PlacedNode, to: PlacedNode, gutterX: number) {
   const G = WORK_MAP_GEOMETRY;
-  const gap = G.timelineRowGap;
+  const gap = G.timelineRowGap + G.rowPadding * 2;
   if (to.column > from.column) {
     const x1 = from.x + from.width / 2;
     const y1 = from.y + from.height;
@@ -179,9 +184,8 @@ function verticalEdgePath(from: PlacedNode, to: PlacedNode, laneLeft: Map<string
       const midY = y1 + gap / 2;
       return { path: roundedPath([[x1, y1], [x1, midY], [x2, midY], [x2, y2]]), labelX: (x1 + x2) / 2, labelY: midY };
     }
-    // Skipping rows: cross over in the gap under the source, run down the target lane's
-    // gutter (left of its cards), and come in through the gap above the target.
-    const gutterX = (laneLeft.get(to.node.laneId) ?? to.x) + 9;
+    // Skipping rows: step out under the source, run down the channel beside the agent
+    // column (no cards there), and come in from above the target.
     const outY = y1 + gap / 2;
     const inY = y2 - gap / 2;
     return {
@@ -191,14 +195,11 @@ function verticalEdgePath(from: PlacedNode, to: PlacedNode, laneLeft: Map<string
     };
   }
   if (to.column === from.column) {
-    // Same step: side to side.
     const leftToRight = to.x >= from.x;
     const x1 = leftToRight ? from.x + from.width : from.x;
     const x2 = leftToRight ? to.x : to.x + to.width;
-    const y1 = from.y + from.height / 2;
-    const y2 = to.y + to.height / 2;
-    const midX = (x1 + x2) / 2;
-    return { path: roundedPath([[x1, y1], [midX, y1], [midX, y2], [x2, y2]]), labelX: midX, labelY: (y1 + y2) / 2 };
+    const y = from.y + from.height / 2;
+    return { path: roundedPath([[x1, y], [x2, y]]), labelX: (x1 + x2) / 2, labelY: y };
   }
   // Pointing back up (e.g. "returns"): leave on the right, come back in from the right.
   const x1 = from.x + from.width;
@@ -262,58 +263,69 @@ function layoutHorizontalMap(map: WorkMap): WorkMapLayout {
 
 function layoutVerticalTimeline(map: WorkMap): WorkMapLayout {
   const G = WORK_MAP_GEOMETRY;
-  const rows = assignColumns(map, { attachedStep: 1 });
-  const rowCount = Math.max(0, ...rows.values()) + 1;
-  const top = G.pad + G.laneHeaderHeight;
-  const rowY = Array.from({ length: rowCount }, (_, index) => top + G.lanePadding + index * (G.nodeHeight + G.timelineRowGap));
+  const steps = assignColumns(map, { attachedStep: 1 });
+  const laneOrder = new Map(map.lanes.map((lane, index) => [lane.id, index]));
 
-  // Each lane is as wide as the most cards it has on any one row.
+  // One row per (step, lane): time runs down, and every row has a single agent.
+  const rowsByKey = new Map<string, { step: number; laneId: string; nodes: WorkMapNode[] }>();
+  for (const node of map.nodes) {
+    const step = steps.get(node.id)!;
+    const key = `${step}:${node.laneId}`;
+    const row = rowsByKey.get(key) ?? { step, laneId: node.laneId, nodes: [] };
+    row.nodes.push(node);
+    rowsByKey.set(key, row);
+  }
+  const rows = [...rowsByKey.values()].sort(
+    (a, b) => a.step - b.step || (laneOrder.get(a.laneId) ?? 0) - (laneOrder.get(b.laneId) ?? 0),
+  );
+
+  const contentLeft = G.pad + G.agentColumnWidth + 28;
+  const widest = Math.max(1, ...rows.map((row) => row.nodes.length));
+  const contentWidth = widest * G.nodeWidth + (widest - 1) * G.rowGap;
+  const centerX = contentLeft + contentWidth / 2;
+  const rowHeight = G.nodeHeight + G.rowPadding * 2;
+  const totalWidth = contentLeft + contentWidth + G.pad + 24;
+
   const placed: PlacedNode[] = [];
   const lanes: PlacedLane[] = [];
-  let left = G.pad + G.axisWidth;
-  for (const lane of map.lanes) {
-    const laneNodes = map.nodes.filter((node) => node.laneId === lane.id);
-    const perRow = new Map<number, number>();
-    let across = 1;
-    const slots: Array<{ node: WorkMapNode; row: number; slot: number }> = [];
-    for (const node of laneNodes) {
-      const row = rows.get(node.id)!;
-      const slot = perRow.get(row) ?? 0;
-      perRow.set(row, slot + 1);
-      across = Math.max(across, slot + 1);
-      slots.push({ node, row, slot });
-    }
-    const width = G.lanePadding * 2 + across * G.nodeWidth + (across - 1) * G.rowGap;
-    for (const { node, row, slot } of slots) {
-      // Centre a row's cards in the lane when it has fewer than the widest row.
-      const inRow = perRow.get(row)!;
-      const rowWidth = inRow * G.nodeWidth + (inRow - 1) * G.rowGap;
-      const offset = (width - rowWidth) / 2;
+  const rowY: number[] = [];
+  rows.forEach((row, index) => {
+    const top = G.pad + index * (rowHeight + G.timelineRowGap);
+    rowY.push(top);
+    const width = row.nodes.length * G.nodeWidth + (row.nodes.length - 1) * G.rowGap;
+    row.nodes.forEach((node, slot) => {
       placed.push({
         node,
-        column: row,
-        x: left + offset + slot * (G.nodeWidth + G.rowGap),
-        y: rowY[row]!,
+        column: index,
+        x: centerX - width / 2 + slot * (G.nodeWidth + G.rowGap),
+        y: top + G.rowPadding,
         width: G.nodeWidth,
         height: G.nodeHeight,
       });
-    }
-    lanes.push({ id: lane.id, left, width, top: G.pad, height: 0 });
-    left += width + G.laneGap;
-  }
-  const bottom = top + G.lanePadding * 2 + rowCount * G.nodeHeight + (rowCount - 1) * G.timelineRowGap;
-  for (const lane of lanes) lane.height = bottom - lane.top;
+    });
+    const times = row.nodes.map((node) => (node.at ? Date.parse(node.at) : Number.NaN)).filter((value) => !Number.isNaN(value));
+    lanes.push({
+      id: `row-${index}`,
+      laneId: row.laneId,
+      left: G.pad,
+      width: totalWidth - G.pad * 2,
+      top,
+      height: rowHeight,
+      at: times.length > 0 ? new Date(Math.min(...times)).toISOString() : null,
+    });
+  });
+
   const byId = new Map(placed.map((entry) => [entry.node.id, entry]));
-  const laneLeft = new Map(lanes.map((lane) => [lane.id, lane.left]));
+  const gutterX = contentLeft - 14;
   return {
-    width: left - G.laneGap + G.pad,
-    height: bottom + G.pad,
+    width: totalWidth,
+    height: G.pad * 2 + rows.length * rowHeight + Math.max(0, rows.length - 1) * G.timelineRowGap,
     nodes: placed,
     edges: map.edges.flatMap((edge) => {
       const from = byId.get(edge.from);
       const to = byId.get(edge.to);
       if (!from || !to) return [];
-      return [{ edge, ...verticalEdgePath(from, to, laneLeft) }];
+      return [{ edge, ...verticalEdgePath(from, to, gutterX) }];
     }),
     lanes,
     columnX: [],

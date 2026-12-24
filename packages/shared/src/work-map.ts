@@ -50,7 +50,11 @@ export const workMapNodeSchema = z.object({
   laneId: id,
   kind: z.enum(WORK_MAP_NODE_KINDS),
   title: text(200),
-  detail: z.string().trim().max(600).optional(),
+  /**
+   * Plain-English explanation for someone who wasn't there: what this step did, why,
+   * and what came out of it (2–4 sentences). Shown in full when the card is opened.
+   */
+  detail: z.string().trim().max(1500).optional(),
   status: z.enum(WORK_MAP_NODE_STATUSES).optional(),
   at: isoDate.optional(),
   endAt: isoDate.optional(),
