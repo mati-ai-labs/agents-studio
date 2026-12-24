@@ -396,7 +396,11 @@ export function Layout() {
             />
           </div>
         ) : (
-          <div className="pc-shell-sidebar-wrap flex h-full flex-col shrink-0">
+          <div
+            className={cn("pc-shell-sidebar-wrap flex h-full flex-col shrink-0 overflow-hidden", !sidebarOpen && "w-0 border-r-0")}
+            aria-hidden={!sidebarOpen || undefined}
+            inert={!sidebarOpen || undefined}
+          >
             <div className="flex flex-1 min-h-0">
               <ResizableSidebarPane open={sidebarOpen} resizable className="h-full shrink-0">
                 {isInstanceSettingsRoute ? (

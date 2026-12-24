@@ -351,6 +351,38 @@
   background: color-mix(in oklab, var(--card) 90%, #e9eef1);
 }
 
+.pc-sidebar-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin-left: -6px;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  transition: background-color .12s, color .12s;
+}
+.pc-sidebar-toggle:hover {
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  color: var(--foreground);
+}
+.pc-sidebar-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.pc-sidebar-toggle-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font: 500 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: color-mix(in oklab, var(--background) 18%, transparent);
+  border: 1px solid color-mix(in oklab, var(--background) 30%, transparent);
+}
+
 .pc-shell-breadcrumb {
   background: color-mix(in oklab, var(--card) 96%, #fafcfd);
 }

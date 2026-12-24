@@ -1,5 +1,5 @@
 import { Link } from "@/lib/router";
-import { Menu, Search } from "lucide-react";
+import { Menu, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useSidebar } from "../context/SidebarContext";
 import { useCompany } from "../context/CompanyContext";
@@ -12,6 +12,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Fragment, useMemo } from "react";
 import { PluginSlotOutlet, usePluginSlots } from "@/plugins/slots";
 import { PluginLauncherOutlet, usePluginLaunchers } from "@/plugins/launchers";
@@ -26,6 +27,35 @@ function GlobalToolbarPlugins({ context }: { context: GlobalToolbarContext }) {
     <div className="flex items-center gap-1 ml-auto shrink-0 pl-2">
       <PluginSlotOutlet slotTypes={["globalToolbarButton"]} context={context} className="flex items-center gap-1" />
       <PluginLauncherOutlet placementZones={["globalToolbarButton"]} context={context} className="flex items-center gap-1" />
+    </div>
+  );
+}
+
+/** Desktop: hide or show the sidebar. The same as pressing [. */
+function SidebarToggle() {
+  const { sidebarOpen, toggleSidebar } = useSidebar();
+  const label = sidebarOpen ? "Hide sidebar" : "Show sidebar";
+  const Icon = sidebarOpen ? PanelLeftClose : PanelLeftOpen;
+  return (
+    <div className="mr-3 flex shrink-0 items-center gap-3">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label={label}
+            aria-pressed={!sidebarOpen}
+            className="pc-sidebar-toggle"
+          >
+            <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" className="flex items-center gap-2">
+          {label}
+          <kbd className="pc-sidebar-toggle-kbd">[</kbd>
+        </TooltipContent>
+      </Tooltip>
+      <span aria-hidden="true" className="h-4 w-px bg-border" />
     </div>
   );
 }
@@ -56,6 +86,7 @@ export function BreadcrumbBar() {
   if (breadcrumbs.length === 0) {
     return (
       <div className="border-b border-border px-4 md:px-6 h-12 shrink-0 flex items-center justify-end">
+        {!isMobile ? <div className="mr-auto"><SidebarToggle /></div> : null}
         <Link
           to="/search"
           className="pc-shell-search-chip mr-2 hidden md:inline-flex"
@@ -85,6 +116,7 @@ export function BreadcrumbBar() {
     return (
       <div className="pc-shell-breadcrumb border-b border-border px-4 md:px-6 h-12 shrink-0 flex items-center">
         {menuButton}
+        {!isMobile ? <SidebarToggle /> : null}
         <div className="min-w-0 overflow-hidden flex-1">
           <h1 className="text-sm font-semibold uppercase tracking-wider truncate">
             {breadcrumbs[0].label}
@@ -106,6 +138,7 @@ export function BreadcrumbBar() {
   return (
     <div className="pc-shell-breadcrumb border-b border-border px-4 md:px-6 h-12 shrink-0 flex items-center">
       {menuButton}
+      {!isMobile ? <SidebarToggle /> : null}
       <div className="min-w-0 overflow-hidden flex-1">
         <Breadcrumb className="min-w-0 overflow-hidden">
           <BreadcrumbList className="flex-nowrap">
