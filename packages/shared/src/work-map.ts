@@ -79,6 +79,71 @@ export const workMapStatSchema = z.object({
   value: text(40),
 });
 
+/**
+ * Outputs shelf (the issue's Output tab): every file, document and link the work
+ * produced, grouped into sections the way a person would explain them, each with a
+ * plain description and the numbers worth knowing.
+ */
+export const WORK_MAP_OUTPUT_KINDS = ["json", "csv", "md", "doc", "pdf", "html", "image", "text", "link", "other"] as const;
+export const WORK_MAP_TONES = ["green", "amber", "red", "violet", "sky", "gray"] as const;
+
+const outputSourceSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("attachment"), attachmentId: z.string().uuid() }),
+  z.object({ type: z.literal("document"), issueId: z.string().uuid(), key: z.string().trim().min(1).max(120) }),
+  z.object({ type: z.literal("url"), url: z.string().trim().url().max(2000) }),
+]);
+
+export const workMapOutputFileSchema = z.object({
+  id,
+  name: text(200),
+  kind: z.enum(WORK_MAP_OUTPUT_KINDS),
+  /** Where to open it. Omit only if the file can't be linked. */
+  source: outputSourceSchema.optional(),
+  issueId: z.string().uuid().optional(),
+  issueIdentifier: z.string().trim().max(40).optional(),
+  /** Short provenance line, e.g. "Source discovery · Sep 30". */
+  meta: z.string().trim().max(160).optional(),
+  /** One or two plain sentences: what is in it and why it matters. */
+  description: text(600),
+  badge: z.object({ label: text(40), tone: z.enum(WORK_MAP_TONES).default("gray") }).optional(),
+  /** One short line shown beside the badge in the preview, e.g. "All 58 criteria have at least proxy-level coverage". */
+  note: z.string().trim().max(160).optional(),
+  /** Headline numbers from inside the file. */
+  stats: z.array(workMapStatSchema).max(9).optional(),
+  /** Short sections in the preview: a heading with numbers and/or bullet points. */
+  highlights: z
+    .array(
+      z.object({
+        title: text(120),
+        stats: z.array(workMapStatSchema).max(6).optional(),
+        bullets: z.array(text(200)).max(8).optional(),
+      }),
+    )
+    .max(4)
+    .optional(),
+  /** Which later steps relied on it. */
+  usedBy: z
+    .array(z.object({ label: text(60), issueIdentifier: z.string().trim().max(40).optional(), tone: z.enum(WORK_MAP_TONES).optional() }))
+    .max(6)
+    .optional(),
+});
+
+export const workMapOutputsSchema = z.object({
+  sections: z
+    .array(
+      z.object({
+        id,
+        title: text(80),
+        /** e.g. "what the orchestrator kept", "one canonical output per layer". */
+        hint: z.string().trim().max(120).optional(),
+        files: z.array(workMapOutputFileSchema).min(1).max(30),
+      }),
+    )
+    .max(12),
+  /** Primary sources the work cited. */
+  sources: z.array(z.object({ label: text(120), url: z.string().trim().url().max(2000).optional() })).max(40).optional(),
+});
+
 export const workMapSchema = z
   .object({
     version: z.literal(WORK_MAP_VERSION).default(WORK_MAP_VERSION),
@@ -88,6 +153,7 @@ export const workMapSchema = z
     nodes: z.array(workMapNodeSchema).min(1).max(80),
     edges: z.array(workMapEdgeSchema).max(160).default([]),
     stats: z.array(workMapStatSchema).max(6).optional(),
+    outputs: workMapOutputsSchema.optional(),
   })
   .superRefine((map, ctx) => {
     const laneIds = new Set<string>();
@@ -119,6 +185,10 @@ export type WorkMapLane = z.infer<typeof workMapLaneSchema>;
 export type WorkMapNode = z.infer<typeof workMapNodeSchema>;
 export type WorkMapEdge = z.infer<typeof workMapEdgeSchema>;
 export type WorkMap = z.infer<typeof workMapSchema>;
+export type WorkMapOutputs = z.infer<typeof workMapOutputsSchema>;
+export type WorkMapOutputFile = z.infer<typeof workMapOutputFileSchema>;
+export type WorkMapOutputKind = (typeof WORK_MAP_OUTPUT_KINDS)[number];
+export type WorkMapTone = (typeof WORK_MAP_TONES)[number];
 
 /** What GET /issues/:id/work-map returns. */
 export interface IssueWorkMapRecord {

@@ -54,7 +54,7 @@ export interface WorkMapEvidenceIssue {
   createdAt: string;
   completedAt: string | null;
   documents: Array<{ key: string; title: string | null }>;
-  files: string[];
+  files: Array<{ attachmentId: string; name: string; contentType: string | null }>;
   workProducts: Array<{ title: string; url: string | null }>;
 }
 
@@ -217,7 +217,12 @@ export function workMapService(db: Db) {
         .innerJoin(documents, eq(documents.id, issueDocuments.documentId))
         .where(inArray(issueDocuments.issueId, workIds)),
       db
-        .select({ issueId: issueAttachments.issueId, filename: assets.originalFilename })
+        .select({
+          issueId: issueAttachments.issueId,
+          attachmentId: issueAttachments.id,
+          filename: assets.originalFilename,
+          contentType: assets.contentType,
+        })
         .from(issueAttachments)
         .innerJoin(assets, eq(assets.id, issueAttachments.assetId))
         .where(inArray(issueAttachments.issueId, workIds)),
@@ -354,7 +359,9 @@ export function workMapService(db: Db) {
           createdAt: issue.createdAt.toISOString(),
           completedAt: iso(issue.completedAt),
           documents: docRows.filter((row) => row.issueId === issue.id).map((row) => ({ key: row.key, title: row.title })),
-          files: fileRows.filter((row) => row.issueId === issue.id).map((row) => row.filename ?? "file"),
+          files: fileRows
+            .filter((row) => row.issueId === issue.id)
+            .map((row) => ({ attachmentId: row.attachmentId, name: row.filename ?? "file", contentType: row.contentType ?? null })),
           workProducts: productRows.filter((row) => row.issueId === issue.id).map((row) => ({ title: row.title, url: row.url })),
         };
       })
@@ -570,7 +577,7 @@ function issueLine(issue: WorkMapEvidenceIssue) {
   ].filter(Boolean);
   const outputs = [
     ...issue.documents.map((doc) => `document \`${doc.key}\`${doc.title ? ` (“${doc.title}”)` : ""}`),
-    ...issue.files.map((file) => `file ${file}`),
+    ...issue.files.map((file) => `file ${file.name} (attachment \`${file.attachmentId}\`${file.contentType ? `, ${file.contentType}` : ""})`),
     ...issue.workProducts.map((product) => `work product “${product.title}”${product.url ? ` ${product.url}` : ""}`),
   ];
   return `- ${bits.join(" · ")}${outputs.length ? `\n  - outputs: ${outputs.join("; ")}` : ""}`;
@@ -619,6 +626,7 @@ const EXAMPLE_MAP = {
     { from: "t1443", to: "reg", kind: "writes" },
     { from: "t1444", to: "reg", kind: "writes" },
   ],
+  outputs: {"sections": [{"id": "final", "title": "Final record", "hint": "what the YC Analysis Agent kept", "files": [{"id": "report", "name": "Weekly YC scan report", "kind": "md", "source": {"type": "document", "issueId": "<THE-1440 uuid>", "key": "report"}, "issueIdentifier": "THE-1440", "meta": "YC Analysis Agent \u00b7 Dec 21", "description": "This week's scan: what changed in the YC batches, the bets table, and why mdhub and Ember got deep dives.", "badge": {"label": "2 deep dives", "tone": "violet"}, "stats": [{"value": "11", "label": "YC batches pulled"}, {"value": "8", "label": "candidates screened"}], "highlights": [{"title": "Strongest new theme", "bullets": ["Healthcare admin: 3 of 6 screened companies show Tier A evidence"]}], "usedBy": [{"label": "mdhub deep dive", "issueIdentifier": "THE-1442", "tone": "green"}]}]}, {"id": "deep", "title": "Deep dives", "hint": "one Slipstream analysis per company picked", "files": [{"id": "mdhub-partners", "name": "mdhub partner candidates", "kind": "md", "source": {"type": "document", "issueId": "<THE-1442 uuid>", "key": "partner-candidates"}, "issueIdentifier": "THE-1442", "description": "15 established companies that could partner with mdhub, each with why it fits and the first ask.", "badge": {"label": "Validation 16/25", "tone": "amber"}}]}], "sources": [{"label": "YC directory (yc-oss)", "url": "https://yc-oss.github.io/api/"}]},
   stats: [
     { label: "Companies scored", value: "14" },
     { label: "Slipstream runs", value: "2" },
@@ -744,6 +752,27 @@ Edges must point at node ids that exist; nodes must use lane ids that exist. Put
 \`\`\`json
 ${JSON.stringify(EXAMPLE_MAP, null, 2)}
 \`\`\`
+
+## The outputs shelf (\`outputs\`)
+
+The issue's **Output tab** shows everything this work produced as a shelf of files. Fill \`outputs\` so a person can find what matters and understand it without opening every file:
+
+- **\`sections\`**: group files the way you'd explain them, in the order they matter, e.g. "Final record" (what the lead kept), "Source discovery", "Layer results", "Deep dives", "Registry updates". Give each section a short \`hint\` ("one canonical output per layer").
+- **Every file** gets:
+  - \`name\`;
+  - \`kind\`: json, csv, md, doc, pdf, html, image, text, link or other;
+  - \`source\` so it opens: \`{ "type": "attachment", "attachmentId": "<id>" }\`, \`{ "type": "document", "issueId": "<issue uuid>", "key": "<document key>" }\` or \`{ "type": "url", "url": "…" }\`. Use the ids from the evidence above.
+  - \`issueIdentifier\` and a short \`meta\` line ("Source discovery · Sep 30").
+  - A plain-English \`description\` of what is inside and why it matters ("58 criteria, 25 sources and 24 documented gaps for the whole niche").
+- **Open the important files** and pull out what a reader wants at a glance:
+  - a \`badge\` for the verdict ("PASS", "Partial coverage", "Tier A"; tone green/amber/red/violet/sky/gray), and a short \`note\` that goes beside it ("All 58 criteria have at least proxy-level coverage");
+  - \`stats\` (headline numbers);
+  - \`highlights\` (a heading with numbers or up to 8 short bullets, e.g. "Biggest gaps");
+  - \`usedBy\` (later steps that relied on it).
+- **Leave out noise**: continuation summaries, scratch notes and duplicate older copies (mention them in the kept file's description instead, e.g. "one older copy hidden").
+- **\`sources\`**: the primary sources the work cited (label + url), if any.
+
+Same writing rules as the map: plain English, no platform jargon.
 
 ## Save it
 

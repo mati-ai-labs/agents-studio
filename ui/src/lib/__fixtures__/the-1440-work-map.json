@@ -308,5 +308,148 @@
       "label": "Start to registry",
       "value": "~16 min"
     }
-  ]
+  ],
+  "outputs": {
+    "sections": [
+      {
+        "id": "final",
+        "title": "Final record",
+        "hint": "what the YC Analysis Agent kept for this week",
+        "files": [
+          {
+            "id": "report",
+            "name": "Weekly YC scan report",
+            "kind": "md",
+            "source": {
+              "type": "document",
+              "issueId": "edd9c17d-e5a1-405c-ab26-dd388963c271",
+              "key": "report"
+            },
+            "issueIdentifier": "THE-1440",
+            "meta": "YC Analysis Agent \u00b7 Dec 21",
+            "description": "This week's scan: what changed in the YC batches, the bets table, and why mdhub and Ember got deep dives.",
+            "badge": {
+              "label": "2 deep dives",
+              "tone": "violet"
+            },
+            "stats": [
+              {
+                "value": "11",
+                "label": "YC batches pulled"
+              },
+              {
+                "value": "8",
+                "label": "candidates screened"
+              },
+              {
+                "value": "2",
+                "label": "picked for Slipstream"
+              }
+            ],
+            "highlights": [
+              {
+                "title": "Strongest new theme",
+                "bullets": [
+                  "Healthcare admin: 3 of 6 screened companies show Tier A evidence",
+                  "Ellipsis Health raised a $70M Series B (CVS co-led)"
+                ]
+              }
+            ],
+            "usedBy": [
+              {
+                "label": "mdhub deep dive",
+                "issueIdentifier": "THE-1442",
+                "tone": "green"
+              },
+              {
+                "label": "Ember deep dive",
+                "issueIdentifier": "THE-1441",
+                "tone": "green"
+              }
+            ]
+          },
+          {
+            "id": "snapshot",
+            "name": "Scan snapshot",
+            "kind": "json",
+            "source": {
+              "type": "document",
+              "issueId": "edd9c17d-e5a1-405c-ab26-dd388963c271",
+              "key": "snapshot"
+            },
+            "issueIdentifier": "THE-1440",
+            "meta": "Machine-readable \u00b7 Dec 21",
+            "description": "The batches pulled, every company screened and the bets, kept so next week's scan can compare against it."
+          }
+        ]
+      },
+      {
+        "id": "deep",
+        "title": "Deep dives",
+        "hint": "one Slipstream analysis per company picked",
+        "files": [
+          {
+            "id": "mdhub-partners",
+            "name": "mdhub partner candidates",
+            "kind": "md",
+            "source": {
+              "type": "document",
+              "issueId": "a2a180e2-57b8-492d-b2b8-e5a4c4dcc848",
+              "key": "partner-candidates"
+            },
+            "issueIdentifier": "THE-1442",
+            "meta": "Slipstream \u00b7 Dec 21",
+            "description": "15 established companies that could partner with mdhub, each with why it fits, the first ask and who to approach.",
+            "badge": {
+              "label": "Validation 16/25",
+              "tone": "amber"
+            },
+            "stats": [
+              {
+                "value": "15",
+                "label": "partners"
+              },
+              {
+                "value": "16/25",
+                "label": "validation"
+              }
+            ]
+          },
+          {
+            "id": "ember-partners",
+            "name": "Ember partner candidates",
+            "kind": "md",
+            "source": {
+              "type": "document",
+              "issueId": "7aae2018-b733-48d6-af54-a348de76e0e1",
+              "key": "partner-candidates"
+            },
+            "issueIdentifier": "THE-1441",
+            "meta": "Slipstream \u00b7 Dec 21",
+            "description": "14 established companies that could partner with Ember, with the angle and first ask for each.",
+            "badge": {
+              "label": "Tier A",
+              "tone": "green"
+            },
+            "stats": [
+              {
+                "value": "14",
+                "label": "partners"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "label": "YC directory (yc-oss)",
+        "url": "https://yc-oss.github.io/api/"
+      },
+      {
+        "label": "Ellipsis Health Series B",
+        "url": "https://www.businesswire.com/"
+      }
+    ]
+  }
 }
