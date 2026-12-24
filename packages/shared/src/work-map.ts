@@ -128,6 +128,75 @@ export const workMapOutputFileSchema = z.object({
     .optional(),
 });
 
+/**
+ * Report (the Output tab's "Report" mode): a one-page brief an agent writes from every
+ * output of the work. Each line can cite the files it came from; a cited file opens in
+ * the Files shelf.
+ */
+const reportRefSchema = z.object({
+  label: text(40),
+  tone: z.enum(WORK_MAP_TONES).default("gray"),
+  /** Id of a file in `outputs.sections[].files`. */
+  fileId: id.optional(),
+});
+
+const reportPointSchema = z.object({
+  text: text(400),
+  refs: z.array(reportRefSchema).max(4).optional(),
+});
+
+export const workMapReportSchema = z.object({
+  /** Shown beside the mode switch, e.g. "Synthesized by the orchestrator from every layer's output · updated Oct 3". */
+  byline: z.string().trim().max(160).optional(),
+  /** Small heading above the title, e.g. "Qualification brief · as of 2026-09-30". */
+  eyebrow: z.string().trim().max(120).optional(),
+  title: text(160),
+  /** Short code shown after the title, e.g. a taxonomy id. */
+  code: z.string().trim().max(40).optional(),
+  summary: text(1200),
+  summaryRefs: z.array(reportRefSchema).max(4).optional(),
+  /** Verdict tiles, e.g. one per layer. `pending` draws a dashed tile for a result not in yet. */
+  verdicts: z
+    .array(
+      z.object({
+        label: text(40),
+        value: text(60),
+        note: z.string().trim().max(80).optional(),
+        tone: z.enum(WORK_MAP_TONES).optional(),
+        pending: z.boolean().optional(),
+      }),
+    )
+    .max(8)
+    .optional(),
+  /** "half" sections sit two to a row; "full" take the whole row. */
+  sections: z
+    .array(
+      z.object({
+        title: text(80),
+        width: z.enum(["half", "full"]).default("half"),
+        points: z.array(reportPointSchema).max(10).optional(),
+        stats: z.array(workMapStatSchema).max(4).optional(),
+        note: reportPointSchema.optional(),
+      }),
+    )
+    .min(1)
+    .max(10),
+  /** The outputs the brief was written from. */
+  builtFrom: z
+    .array(
+      z.object({
+        label: text(120),
+        meta: z.string().trim().max(120).optional(),
+        /** Two-letter tile, e.g. "L2". */
+        short: z.string().trim().max(3).optional(),
+        tone: z.enum(WORK_MAP_TONES).optional(),
+        fileId: id.optional(),
+      }),
+    )
+    .max(12)
+    .optional(),
+});
+
 export const workMapOutputsSchema = z.object({
   sections: z
     .array(
@@ -142,6 +211,8 @@ export const workMapOutputsSchema = z.object({
     .max(12),
   /** Primary sources the work cited. */
   sources: z.array(z.object({ label: text(120), url: z.string().trim().url().max(2000).optional() })).max(40).optional(),
+  /** The one-page brief shown in the Output tab's Report mode. */
+  report: workMapReportSchema.optional(),
 });
 
 export const workMapSchema = z
@@ -187,6 +258,7 @@ export type WorkMapEdge = z.infer<typeof workMapEdgeSchema>;
 export type WorkMap = z.infer<typeof workMapSchema>;
 export type WorkMapOutputs = z.infer<typeof workMapOutputsSchema>;
 export type WorkMapOutputFile = z.infer<typeof workMapOutputFileSchema>;
+export type WorkMapReport = z.infer<typeof workMapReportSchema>;
 export type WorkMapOutputKind = (typeof WORK_MAP_OUTPUT_KINDS)[number];
 export type WorkMapTone = (typeof WORK_MAP_TONES)[number];
 

@@ -1260,7 +1260,10 @@ export function IssueDetail() {
   const [panelChoice, setPanelChoice] = useState<{ issueId: string; panel: "properties" | "output" } | null>(null);
   const [copied, setCopied] = useState(false);
   const [mobilePropsOpen, setMobilePropsOpen] = useState(false);
-  const [detailTab, setDetailTab] = useState("chat");
+  // A shared report link (#output-report) opens on the Output tab.
+  const [detailTab, setDetailTab] = useState(() =>
+    typeof window !== "undefined" && window.location.hash === "#output-report" ? "output" : "chat",
+  );
   const [handoffFocusSignal, setHandoffFocusSignal] = useState(0);
   const [pendingApprovalAction, setPendingApprovalAction] = useState<{
     approvalId: string;
@@ -3916,7 +3919,7 @@ export function IssueDetail() {
         </TabsContent>
 
         <TabsContent value="output">
-          {detailTab === "output" ? <OutputsShelf issue={issue} childIssues={childIssues} /> : null}
+          {detailTab === "output" ? <OutputsShelf issue={issue} childIssues={childIssues} onAsk={() => setDetailTab("chat")} /> : null}
         </TabsContent>
 
         {activePluginTab && (
