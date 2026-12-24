@@ -277,7 +277,7 @@ export function WorkMapCanvas({
             return (
               <span
                 key={`label-${index}`}
-                className={cn("wu-edge-label absolute -translate-x-1/2 -translate-y-1/2", placed.edge.kind === "retry" && "wu-edge-label-retry", lit && "wu-edge-label-lit")}
+                className={cn("wu-edge-label absolute -translate-x-1/2 -translate-y-1/2", mode === "timeline" && "wu-edge-label-wrap", placed.edge.kind === "retry" && "wu-edge-label-retry", lit && "wu-edge-label-lit")}
                 style={{ left: placed.labelX, top: placed.labelY }}
               >
                 {label}
@@ -483,8 +483,9 @@ function AgentCell({ lane, left, top, height, at, short }: {
     : null;
   return (
     <div
-      className="wu-agent-cell absolute flex items-center gap-2.5 px-4"
-      style={{ left, top, height, width: WORK_MAP_GEOMETRY.agentColumnWidth }}
+      className="wu-agent-cell absolute flex items-start gap-2.5 px-4"
+      // Level with the band's first step (centred when the band holds one).
+      style={{ left, top, height, width: WORK_MAP_GEOMETRY.agentColumnWidth, paddingTop: WORK_MAP_GEOMETRY.rowPadding + WORK_MAP_GEOMETRY.nodeHeight / 2 - 18 }}
       title={[lane.label, lane.subtitle, lane.issueIdentifier].filter(Boolean).join(" · ")}
     >
       {isActor ? (

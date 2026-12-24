@@ -279,6 +279,7 @@
 .wu-wm-badge-red { background: var(--wu-red-bg); color: var(--wu-red-fg); }
 
 .wu-edge-label { padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; line-height: 17px; white-space: nowrap; background: var(--wu-surface); color: var(--wu-text-2); border: 1px solid var(--wu-border); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); pointer-events: none; }
+.wu-edge-label-wrap { max-width: 104px; white-space: normal; text-align: center; border-radius: 9px; }
 .wu-edge-label-retry { color: var(--wu-red-text); border-color: var(--wu-red-line); }
 .wu-edge-label-lit { border-color: var(--wu-border-strong); color: var(--wu-text); }
 
@@ -290,6 +291,14 @@
 .wu-wm-pill-fit { display: inline-block; min-width: 0; max-width: 100%; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Outputs shelf grids: 3 or 4 columns like the design, fewer in a narrow page. */
+/* The shelf lays out from its own width, not the screen's: the issue page has a sidebar. */
+.wu-shelf { container-type: inline-size; }
+.wu-shelf-body { display: flex; flex-direction: column; align-items: flex-start; gap: 20px; }
+.wu-shelf-preview { width: 100%; }
+@container (min-width: 900px) {
+  .wu-shelf-body { flex-direction: row; }
+  .wu-shelf-preview { position: sticky; top: 16px; width: clamp(360px, 33%, 542px); }
+}
 .wu-shelf-main { container-type: inline-size; }
 .wu-shelf-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .wu-shelf-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }

@@ -245,7 +245,7 @@ export function OutputsShelf({
           {loading ? "Loading outputs…" : "No files, documents or links have been produced for this task yet."}
         </div>
       ) : (
-        <div className="flex flex-col items-start gap-5 xl:flex-row">
+        <div className="wu-shelf-body">
           <div className="wu-shelf-main flex w-full min-w-0 flex-1 flex-col gap-5">
             {sections.map((section) => (
               <section key={section.id} className="flex flex-col gap-2.5">
@@ -379,7 +379,7 @@ function FilePreview({ file, issueIdentifierById }: { file: WorkMapOutputFile; i
     : null;
   return (
     <aside
-      className="flex w-full shrink-0 flex-col gap-4 rounded-[14px] p-5 xl:sticky xl:top-4 xl:w-[542px]"
+      className="wu-shelf-preview flex shrink-0 flex-col gap-4 rounded-[14px] p-5"
       style={{ background: "var(--wu-surface)", border: "1px solid var(--wu-border)" }}
       aria-label="Preview"
     >

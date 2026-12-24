@@ -5,8 +5,9 @@ import type { WorkMap, WorkMapEdge, WorkMapNode } from "@paperclipai/shared";
  *
  * - "map": a left-to-right flow. Columns are steps (longest path from where the work
  *   started); a skill a task used or an output it produced stacks under the task.
- * - "timeline": top to bottom. Time runs down: every step is a row below the one
- *   before, and each row names the agent (or routine, registry…) doing it on the left.
+ * - "timeline": one band per agent turn, going down the page in time order. The agent
+ *   (or routine, registry…) is named once on the left; its back-to-back steps run left
+ *   to right across the band.
  */
 
 export const WORK_MAP_GEOMETRY = {
@@ -26,11 +27,15 @@ export const WORK_MAP_GEOMETRY = {
   rowPadding: 14,
   /** Timeline: the agent column on the left of every row. */
   agentColumnWidth: 230,
+  /** Timeline: gap between steps across a band; arrows and their labels run in it. */
+  timelineColGap: 112,
 } as const;
 
 export interface PlacedNode {
   node: WorkMapNode;
   column: number;
+  /** Timeline: index of the agent band (in `lanes`) the card sits in. */
+  band?: number;
   x: number;
   y: number;
   width: number;
@@ -171,45 +176,6 @@ function edgePath(from: PlacedNode, to: PlacedNode, kind: WorkMapEdge["kind"], c
   return { path: roundedPath([[x1, y1], [x1, dip], [x2, dip], [x2, y2]]), labelX: (x1 + x2) / 2, labelY: dip };
 }
 
-/** Timeline edges run downward: out of a card's bottom, into the next card's top. */
-function verticalEdgePath(from: PlacedNode, to: PlacedNode, gutterX: number) {
-  const G = WORK_MAP_GEOMETRY;
-  const gap = G.timelineRowGap + G.rowPadding * 2;
-  if (to.column > from.column) {
-    const x1 = from.x + from.width / 2;
-    const y1 = from.y + from.height;
-    const x2 = to.x + to.width / 2;
-    const y2 = to.y;
-    if (to.column === from.column + 1) {
-      const midY = y1 + gap / 2;
-      return { path: roundedPath([[x1, y1], [x1, midY], [x2, midY], [x2, y2]]), labelX: (x1 + x2) / 2, labelY: midY };
-    }
-    // Skipping rows: step out under the source, run down the channel beside the agent
-    // column (no cards there), and come in from above the target.
-    const outY = y1 + gap / 2;
-    const inY = y2 - gap / 2;
-    return {
-      path: roundedPath([[x1, y1], [x1, outY], [gutterX, outY], [gutterX, inY], [x2, inY], [x2, y2]]),
-      labelX: gutterX,
-      labelY: (outY + inY) / 2,
-    };
-  }
-  if (to.column === from.column) {
-    const leftToRight = to.x >= from.x;
-    const x1 = leftToRight ? from.x + from.width : from.x;
-    const x2 = leftToRight ? to.x : to.x + to.width;
-    const y = from.y + from.height / 2;
-    return { path: roundedPath([[x1, y], [x2, y]]), labelX: (x1 + x2) / 2, labelY: y };
-  }
-  // Pointing back up (e.g. "returns"): leave on the right, come back in from the right.
-  const x1 = from.x + from.width;
-  const y1 = from.y + from.height / 2;
-  const x2 = to.x + to.width;
-  const y2 = to.y + to.height / 2;
-  const outX = Math.max(x1, x2) + 18;
-  return { path: roundedPath([[x1, y1], [outX, y1], [outX, y2], [x2, y2]]), labelX: outX, labelY: (y1 + y2) / 2 };
-}
-
 function placeEdges(map: Pick<WorkMap, "edges">, byId: Map<string, PlacedNode>, context: RouteContext): PlacedEdge[] {
   return map.edges.flatMap((edge) => {
     const from = byId.get(edge.from);
@@ -266,7 +232,7 @@ function layoutVerticalTimeline(map: WorkMap): WorkMapLayout {
   const steps = assignColumns(map, { attachedStep: 1 });
   const laneOrder = new Map(map.lanes.map((lane, index) => [lane.id, index]));
 
-  // One row per (step, lane): time runs down, and every row has a single agent.
+  // Group cards by (step, lane), in time order.
   const rowsByKey = new Map<string, { step: number; laneId: string; nodes: WorkMapNode[] }>();
   for (const node of map.nodes) {
     const step = steps.get(node.id)!;
@@ -279,56 +245,106 @@ function layoutVerticalTimeline(map: WorkMap): WorkMapLayout {
     (a, b) => a.step - b.step || (laneOrder.get(a.laneId) ?? 0) - (laneOrder.get(b.laneId) ?? 0),
   );
 
-  const contentLeft = G.pad + G.agentColumnWidth + 28;
-  const widest = Math.max(1, ...rows.map((row) => row.nodes.length));
-  const contentWidth = widest * G.nodeWidth + (widest - 1) * G.rowGap;
-  const centerX = contentLeft + contentWidth / 2;
-  const rowHeight = G.nodeHeight + G.rowPadding * 2;
-  const totalWidth = contentLeft + contentWidth + G.pad + 24;
+  // Back-to-back steps by the same agent share one band: the agent is named once on the
+  // left and its steps run left to right across the band; parallel cards stack in a slot.
+  // Bands go down the page in time order; an agent that comes back later gets a new band.
+  const bands: Array<{ laneId: string; slots: WorkMapNode[][] }> = [];
+  for (const row of rows) {
+    const last = bands[bands.length - 1];
+    if (last && last.laneId === row.laneId) last.slots.push(row.nodes);
+    else bands.push({ laneId: row.laneId, slots: [row.nodes] });
+  }
+
+  const contentLeft = G.pad + G.agentColumnWidth + G.timelineColGap;
+  const slotPitch = G.nodeWidth + G.timelineColGap;
+  const widest = Math.max(1, ...bands.map((band) => band.slots.length));
+  const totalWidth = contentLeft + widest * slotPitch - G.timelineColGap + G.pad + 32;
 
   const placed: PlacedNode[] = [];
   const lanes: PlacedLane[] = [];
   const rowY: number[] = [];
-  rows.forEach((row, index) => {
-    const top = G.pad + index * (rowHeight + G.timelineRowGap);
+  let top = G.pad;
+  bands.forEach((band, index) => {
+    const tallest = Math.max(...band.slots.map((slot) => slot.length));
+    const height = tallest * G.nodeHeight + (tallest - 1) * G.rowGap + G.rowPadding * 2;
     rowY.push(top);
-    const width = row.nodes.length * G.nodeWidth + (row.nodes.length - 1) * G.rowGap;
-    row.nodes.forEach((node, slot) => {
-      placed.push({
-        node,
-        column: index,
-        x: centerX - width / 2 + slot * (G.nodeWidth + G.rowGap),
-        y: top + G.rowPadding,
-        width: G.nodeWidth,
-        height: G.nodeHeight,
+    const times: number[] = [];
+    band.slots.forEach((slot, slotIndex) => {
+      slot.forEach((node, stack) => {
+        placed.push({
+          node,
+          column: slotIndex,
+          band: index,
+          x: contentLeft + slotIndex * slotPitch,
+          y: top + G.rowPadding + stack * (G.nodeHeight + G.rowGap),
+          width: G.nodeWidth,
+          height: G.nodeHeight,
+        });
+        const at = node.at ? Date.parse(node.at) : Number.NaN;
+        if (!Number.isNaN(at)) times.push(at);
       });
     });
-    const times = row.nodes.map((node) => (node.at ? Date.parse(node.at) : Number.NaN)).filter((value) => !Number.isNaN(value));
     lanes.push({
       id: `row-${index}`,
-      laneId: row.laneId,
+      laneId: band.laneId,
       left: G.pad,
       width: totalWidth - G.pad * 2,
       top,
-      height: rowHeight,
+      height,
       at: times.length > 0 ? new Date(Math.min(...times)).toISOString() : null,
     });
+    top += height + G.timelineRowGap;
   });
 
   const byId = new Map(placed.map((entry) => [entry.node.id, entry]));
-  const gutterX = contentLeft - 14;
   return {
     width: totalWidth,
-    height: G.pad * 2 + rows.length * rowHeight + Math.max(0, rows.length - 1) * G.timelineRowGap,
+    height: top - G.timelineRowGap + G.pad,
     nodes: placed,
     edges: map.edges.flatMap((edge) => {
       const from = byId.get(edge.from);
       const to = byId.get(edge.to);
       if (!from || !to) return [];
-      return [{ edge, ...verticalEdgePath(from, to, gutterX) }];
+      return [{ edge, ...timelineEdgePath(from, to, lanes) }];
     }),
     lanes,
     columnX: [],
     rowY,
+  };
+}
+
+/**
+ * Timeline edges only travel through the gaps: the vertical channels between slots (no
+ * card ever sits there, in any band) and the gaps between bands. So no arrow crosses a card.
+ */
+function timelineEdgePath(from: PlacedNode, to: PlacedNode, bands: PlacedLane[]) {
+  const G = WORK_MAP_GEOMETRY;
+  const fromBand = from.band ?? 0;
+  const toBand = to.band ?? 0;
+  const x1 = from.x + from.width;
+  const y1 = from.y + from.height / 2;
+  const x2 = to.x;
+  const y2 = to.y + to.height / 2;
+  const outX = x1 + G.timelineColGap / 2;
+  const inX = x2 - G.timelineColGap / 2;
+  // Next slot in the same band: straight across (with a dog-leg if the cards are stacked).
+  if (fromBand === toBand && to.column === from.column + 1) {
+    if (y1 === y2) return { path: roundedPath([[x1, y1], [x2, y2]]), labelX: (x1 + x2) / 2, labelY: y1 };
+    return { path: roundedPath([[x1, y1], [outX, y1], [outX, y2], [x2, y2]]), labelX: outX, labelY: (y1 + y2) / 2 };
+  }
+  // Anything else: out to the channel on the source's right, along the gap between bands,
+  // down (or up) the channel on the target's left, and in from the left.
+  const band = bands[toBand]!;
+  const sourceBand = bands[fromBand]!;
+  const gapY = toBand > fromBand
+    ? band.top - G.timelineRowGap / 2
+    : toBand < fromBand
+      ? sourceBand.top - G.timelineRowGap / 2
+      : sourceBand.top + sourceBand.height + G.timelineRowGap / 2;
+  return {
+    path: roundedPath([[x1, y1], [outX, y1], [outX, gapY], [inX, gapY], [inX, y2], [x2, y2]]),
+    // Beside the target, so edges into stacked cards keep their own labels.
+    labelX: inX,
+    labelY: to.y + 14,
   };
 }

@@ -34,32 +34,41 @@ describe("THE-1440 reference work map", () => {
     expect(column.get("sk-slip")).toBe(column.get("sk-scan"));
   });
 
-  it("timeline runs top to bottom, one row per step, each row naming its agent on the left", () => {
+  it("timeline: one band per agent turn going down, steps left to right, the agent named once", () => {
     const layout = layoutWorkMap(map, "timeline");
-    // Rows go down the page in time order.
+    // Bands go down the page in time order.
     for (let index = 1; index < layout.lanes.length; index += 1) {
       expect(layout.lanes[index]!.top).toBeGreaterThan(layout.lanes[index - 1]!.top);
     }
     expect(layout.lanes.map((row) => row.laneId)).toEqual([
-      "routine", "yc", "yc", "yc", "yc", "yc", "slip", "slip", "mapper", "registry",
+      "routine", "yc", "slip", "mapper", "registry",
     ]);
-    // Every card sits inside its row, to the right of the agent column, and the row is its own lane.
+    // Every card sits inside its agent's band, to the right of the agent column.
     for (const placed of layout.nodes) {
-      const row = layout.lanes[placed.column]!;
+      const row = layout.lanes[placed.band!]!;
       expect(row.laneId).toBe(placed.node.laneId);
       expect(placed.y).toBeGreaterThan(row.top);
       expect(placed.y + placed.height).toBeLessThanOrEqual(row.top + row.height);
       expect(placed.x).toBeGreaterThan(row.left + WORK_MAP_GEOMETRY.agentColumnWidth);
     }
-    const y = (id: string) => layout.nodes.find((placed) => placed.node.id === id)!.y;
+    // Time order: down the bands, then left to right across a band.
+    const at = (id: string) => {
+      const placed = layout.nodes.find((entry) => entry.node.id === id)!;
+      return [placed.band!, placed.x] as const;
+    };
     const order = ["fire", "t1440", "sk-scan", "list", "score", "pick", "t1442", "o1442", "t1443", "reg"];
     for (let index = 1; index < order.length; index += 1) {
-      expect(y(order[index]!), order[index]).toBeGreaterThan(y(order[index - 1]!));
+      const [band, x] = at(order[index]!);
+      const [prevBand, prevX] = at(order[index - 1]!);
+      expect(band > prevBand || (band === prevBand && x > prevX), order[index]).toBe(true);
     }
-    // Parallel work shares a row, side by side.
+    // Back-to-back steps by one agent share its band and run left to right.
+    const yc = ["t1440", "sk-scan", "list", "score", "pick"].map(at);
+    expect(new Set(yc.map(([band]) => band)).size).toBe(1);
+    // Parallel work stacks in one slot.
     const slip = layout.nodes.filter((placed) => placed.node.id === "t1442" || placed.node.id === "t1441");
-    expect(slip[0]!.y).toBe(slip[1]!.y);
-    expect(slip[0]!.x).not.toBe(slip[1]!.x);
+    expect(slip[0]!.x).toBe(slip[1]!.x);
+    expect(slip[0]!.y).not.toBe(slip[1]!.y);
     expect(layout.lanes.find((row) => row.laneId === "routine")!.at).toBe("2026-12-21T04:30:25.000Z");
     expect(layout.edges).toHaveLength(map.edges.length);
   });

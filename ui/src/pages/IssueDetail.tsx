@@ -3234,7 +3234,8 @@ export function IssueDetail() {
   );
 
   return (
-    <div className="max-w-3xl space-y-6">
+    // The Output tab's files shelf uses the full page width, like its design.
+    <div className={cn("space-y-6", detailTab === "output" ? "max-w-none" : "max-w-3xl")}>
       {/* Parent chain breadcrumb */}
       {ancestors.length > 0 && (
         <nav className="flex items-center gap-1 text-xs text-muted-foreground flex-wrap">
