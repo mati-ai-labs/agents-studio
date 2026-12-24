@@ -123,6 +123,9 @@
 .wu a { color: var(--wu-link); }
 .wu a:hover { color: var(--wu-text); }
 .wu a.wu-plain, .wu a.wu-plain:hover { color: inherit; text-decoration: none; }
+/* The document view is the app's own editor: links keep their usual colours. */
+.wu .wu-document-view a { color: revert-layer; }
+.wu .wu-document-view a:hover { color: revert-layer; }
 
 .wu-eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--wu-muted); }
 .wu-muted { color: var(--wu-muted); }

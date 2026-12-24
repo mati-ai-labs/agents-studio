@@ -317,6 +317,22 @@ function isMarkdownFile(file: File) {
   );
 }
 
+/** The document a #document-<key> link points at, or null. */
+function documentKeyFromHash(hash: string): string | null {
+  if (!hash.startsWith("#document-")) return null;
+  try {
+    return decodeURIComponent(hash.slice("#document-".length)) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Document links open the Output tab, except the continuation summary (Activity). */
+function isOutputDocumentHash(hash: string) {
+  const key = documentKeyFromHash(hash);
+  return key !== null && key !== ISSUE_CONTINUATION_SUMMARY_DOCUMENT_KEY;
+}
+
 function fileBaseName(filename: string) {
   return filename.replace(/\.[^.]+$/, "");
 }
@@ -1260,9 +1276,17 @@ export function IssueDetail() {
   const [panelChoice, setPanelChoice] = useState<{ issueId: string; panel: "properties" | "output" } | null>(null);
   const [copied, setCopied] = useState(false);
   const [mobilePropsOpen, setMobilePropsOpen] = useState(false);
-  // A shared report link (#output-report) opens on the Output tab.
+  // A shared report link (#output-report) or a document link (#document-<key>) opens on the Output tab.
   const [detailTab, setDetailTab] = useState(() =>
-    typeof window !== "undefined" && window.location.hash === "#output-report" ? "output" : "chat",
+    typeof window !== "undefined" && (window.location.hash === "#output-report" || isOutputDocumentHash(window.location.hash))
+      ? "output"
+      : "chat",
+  );
+  // Which document the Output tab should open, and on which page the link was followed.
+  const [openDocumentRequest, setOpenDocumentRequest] = useState<{ key: string; nonce: number; pathname: string } | null>(() =>
+    typeof window !== "undefined" && isOutputDocumentHash(window.location.hash)
+      ? { key: documentKeyFromHash(window.location.hash)!, nonce: 0, pathname: window.location.pathname }
+      : null,
   );
   const [handoffFocusSignal, setHandoffFocusSignal] = useState(0);
   const [pendingApprovalAction, setPendingApprovalAction] = useState<{
@@ -2834,14 +2858,20 @@ export function IssueDetail() {
     };
   }, [keyboardShortcutsEnabled, navigate, sourceBreadcrumb.href]);
 
+  // location.key changes on every navigation, so following the same link again (or the
+  // same #document-<key> on another task) still opens the document.
   useEffect(() => {
-    const hash = location.hash;
-    if (!hash.startsWith("#document-")) return;
-    const documentKey = decodeURIComponent(hash.slice("#document-".length));
-    if (documentKey !== ISSUE_CONTINUATION_SUMMARY_DOCUMENT_KEY) return;
+    const documentKey = documentKeyFromHash(location.hash);
+    if (documentKey === null) return;
+    if (documentKey !== ISSUE_CONTINUATION_SUMMARY_DOCUMENT_KEY) {
+      // Documents live in the Output tab.
+      setDetailTab("output");
+      setOpenDocumentRequest((current) => ({ key: documentKey, nonce: (current?.nonce ?? 0) + 1, pathname: location.pathname }));
+      return;
+    }
     setDetailTab("activity");
     setHandoffFocusSignal((current) => current + 1);
-  }, [location.hash]);
+  }, [location.hash, location.key, location.pathname]);
 
   useEffect(() => {
     if (pendingCommentComposerFocusKey === 0) return;
@@ -3150,7 +3180,6 @@ export function IssueDetail() {
     }
   };
 
-  const hasAttachments = attachmentList.length > 0;
   const treePreviewWarnings = treeControlPreview?.warnings ?? [];
   const heldDescendantCount = activeRootPauseHold?.members?.filter((member) => member.depth > 0 && !member.skipped).length
     ?? Math.max(heldIssueIds.size - 1, 0);
@@ -3752,29 +3781,6 @@ export function IssueDetail() {
         </div>
       )}
 
-      <IssueDocumentsSection
-        issue={issue}
-        canDeleteDocuments={Boolean(session?.user?.id)}
-        feedbackVotes={feedbackVotes}
-        feedbackDataSharingPreference={feedbackDataSharingPreference}
-        feedbackTermsUrl={FEEDBACK_TERMS_URL}
-        mentions={mentionOptions}
-        imageUploadHandler={async (file) => {
-          const attachment = await uploadAttachment.mutateAsync(file);
-          return attachment.contentPath;
-        }}
-        onVote={async (revisionId, vote, options) => {
-          await feedbackVoteMutation.mutateAsync({
-            targetType: "issue_document_revision",
-            targetId: revisionId,
-            vote,
-            reason: options?.reason,
-            allowSharing: options?.allowSharing,
-            sharingPreferenceAtSubmit: feedbackDataSharingPreference,
-          });
-        }}
-        extraActions={!hasAttachments ? attachmentUploadButton : null}
-      />
 
       {attachmentError ? (
         <p className="text-xs text-destructive">{attachmentError}</p>
@@ -3919,7 +3925,46 @@ export function IssueDetail() {
         </TabsContent>
 
         <TabsContent value="output">
-          {detailTab === "output" ? <OutputsShelf issue={issue} childIssues={childIssues} onAsk={() => setDetailTab("chat")} /> : null}
+          {detailTab === "output" ? (
+            <OutputsShelf
+              key={issue.id}
+              issue={issue}
+              childIssues={childIssues}
+              onAsk={() => setDetailTab("chat")}
+              openDocumentRequest={openDocumentRequest?.pathname === location.pathname ? openDocumentRequest : null}
+              toolbarActions={attachmentUploadButton}
+              renderDocument={(view, actions) => (
+                <IssueDocumentsSection
+                  key={view.kind === "new" ? "new" : `document:${view.key}`}
+                  issue={issue}
+                  documentKey={view.kind === "document" ? view.key : null}
+                  startNew={view.kind === "new"}
+                  onDocumentCreated={actions.open}
+                  onDocumentDeleted={actions.close}
+                  onCancelNew={actions.close}
+                  canDeleteDocuments={Boolean(session?.user?.id)}
+                  feedbackVotes={feedbackVotes}
+                  feedbackDataSharingPreference={feedbackDataSharingPreference}
+                  feedbackTermsUrl={FEEDBACK_TERMS_URL}
+                  mentions={mentionOptions}
+                  imageUploadHandler={async (file) => {
+                    const attachment = await uploadAttachment.mutateAsync(file);
+                    return attachment.contentPath;
+                  }}
+                  onVote={async (revisionId, vote, options) => {
+                    await feedbackVoteMutation.mutateAsync({
+                      targetType: "issue_document_revision",
+                      targetId: revisionId,
+                      vote,
+                      reason: options?.reason,
+                      allowSharing: options?.allowSharing,
+                      sharingPreferenceAtSubmit: feedbackDataSharingPreference,
+                    });
+                  }}
+                />
+              )}
+            />
+          ) : null}
         </TabsContent>
 
         {activePluginTab && (

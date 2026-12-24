@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { workMapSchema, type IssueWorkMapRecord } from "@paperclipai/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import the1440Fixture from "../../lib/__fixtures__/the-1440-work-map.json";
-import { OutputsShelf } from "./OutputsShelf";
+import { OutputsShelf, type OutputDocumentView } from "./OutputsShelf";
 
 vi.mock("@/lib/router", () => ({
   Link: ({ children, className, to }: ComponentProps<"a"> & { to?: string }) => <a className={className} href={String(to ?? "#")}>{children}</a>,
@@ -54,16 +54,63 @@ describe("OutputsShelf", () => {
     container.remove();
   });
 
-  async function render() {
+  async function render(props: Partial<ComponentProps<typeof OutputsShelf>> = {}) {
     await act(async () => {
       root.render(
         <QueryClientProvider client={new QueryClient()}>
-          <OutputsShelf issue={{ id: "root", identifier: "THE-1440", title: "Weekly scan" }} childIssues={[]} />
+          <OutputsShelf issue={{ id: "root", identifier: "THE-1440", title: "Weekly scan" }} childIssues={[]} {...props} />
         </QueryClientProvider>,
       );
     });
     await flush();
   }
+
+  const button = (label: string) => [...container.querySelectorAll("button")].find((entry) => entry.textContent?.trim() === label);
+
+  it("opens the task's documents in place, with New document and back to all files", async () => {
+    record = null;
+    const renderDocument = vi.fn((view: OutputDocumentView, actions: { close: () => void }) => (
+      <div data-testid="doc-view">
+        {view.kind === "new" ? "new document form" : `document ${view.key}`}
+        <button type="button" onClick={actions.close}>Cancel</button>
+      </div>
+    ));
+    await render({ renderDocument, toolbarActions: <button type="button">Upload attachment</button> });
+    expect(button("Upload attachment")).toBeTruthy();
+
+    // Preview's Open shows the document here rather than following a link.
+    await act(async () => [...container.querySelectorAll("button")].find((entry) => entry.textContent?.includes("Weekly report"))!.click());
+    await act(async () => button("Open")!.click());
+    expect(container.querySelector('[data-testid="doc-view"]')?.textContent).toContain("document report");
+    expect(container.textContent).not.toContain("snapshot.json");
+    await act(async () => button("All files")!.click());
+    expect(container.querySelector('[data-testid="doc-view"]')).toBeNull();
+    expect(container.textContent).toContain("snapshot.json");
+
+    await act(async () => button("New document")!.click());
+    expect(container.querySelector('[data-testid="doc-view"]')?.textContent).toContain("new document form");
+    await act(async () => button("Cancel")!.click());
+    expect(container.querySelector('[data-testid="doc-view"]')).toBeNull();
+  });
+
+  it("opens straight to a linked document (#document-<key>)", async () => {
+    record = null;
+    await render({
+      renderDocument: (view) => <div data-testid="doc-view">{view.kind === "document" ? view.key : "new"}</div>,
+      openDocumentRequest: { key: "report", nonce: 1 },
+    });
+    expect(container.querySelector('[data-testid="doc-view"]')?.textContent).toBe("report");
+  });
+
+  it("lists task documents the agent-built shelf doesn't cover", async () => {
+    record = {
+      issueId: "root", status: "ready", map: the1440, error: null, buildIssueId: null, buildIssueIdentifier: null,
+      builderAgentId: null, generatedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    };
+    await render();
+    expect(container.textContent).toContain("More documents on this task");
+    expect(container.textContent).toContain("Weekly report");
+  });
 
   it("groups the task's raw files until an agent explains them", async () => {
     record = null;

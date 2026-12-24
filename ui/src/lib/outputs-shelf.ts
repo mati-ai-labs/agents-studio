@@ -1,8 +1,10 @@
+import { isSystemIssueDocumentKey } from "@paperclipai/shared";
 import type {
   Issue,
   IssueAttachment,
   IssueDocument,
   IssueWorkProduct,
+  LegacyPlanDocument,
   WorkMapOutputFile,
   WorkMapOutputKind,
   WorkMapOutputs,
@@ -94,8 +96,64 @@ function firstLine(body: string | null | undefined): string | null {
   return line.length > 180 ? `${line.slice(0, 177)}…` : line;
 }
 
-/** Documents that are bookkeeping, not output. */
-const HIDDEN_DOCUMENT_KEYS = new Set(["continuation-summary", "plan"]);
+/**
+ * Which documents the shelf lists. The task's own documents all show (the Output tab is
+ * where they're read and edited); a sub-task's plan is bookkeeping and stays out.
+ */
+function showsDocument(key: string, isRoot: boolean) {
+  if (isSystemIssueDocumentKey(key)) return false;
+  return isRoot || key !== "plan";
+}
+
+type DocumentLike = Pick<IssueDocument, "key" | "body"> & Partial<Pick<IssueDocument, "id" | "title" | "updatedAt">>;
+
+function documentFile(doc: DocumentLike, target: Pick<Issue, "id" | "identifier">): WorkMapOutputFile {
+  const identifier = target.identifier ?? undefined;
+  return {
+    id: `doc-${doc.id ?? `${target.id}-${doc.key}`}`.slice(0, 80),
+    name: doc.title?.trim() || doc.key,
+    kind: /^\s*(```json|[{[])/.test(doc.body ?? "") ? "json" : "md",
+    source: { type: "document", issueId: target.id, key: doc.key },
+    issueId: target.id,
+    issueIdentifier: identifier,
+    meta: [identifier, "document", formatDay(doc.updatedAt)].filter(Boolean).join(" · "),
+    description: firstLine(doc.body) ?? `The ${doc.key} document on ${identifier ?? "this task"}.`,
+  };
+}
+
+/**
+ * Every document on the task itself, even ones an agent-built shelf left out or that were
+ * written after it: they're listed under "More documents on this task" so none goes missing.
+ */
+export function withTaskDocuments(
+  outputs: WorkMapOutputs,
+  issue: Pick<Issue, "id" | "identifier">,
+  documents: readonly IssueDocument[],
+  { legacyPlan = null, agentBuilt = false }: { legacyPlan?: LegacyPlanDocument | null; agentBuilt?: boolean } = {},
+): WorkMapOutputs {
+  const listed = new Set<string>();
+  for (const section of outputs.sections) {
+    for (const file of section.files) {
+      if (file.source?.type === "document" && file.source.issueId === issue.id) listed.add(file.source.key);
+    }
+  }
+  const all: DocumentLike[] = [...documents];
+  if (legacyPlan && !documents.some((doc) => doc.key === "plan")) all.unshift({ key: "plan", body: legacyPlan.body });
+  const missing = all.filter((doc) => showsDocument(doc.key, true) && !listed.has(doc.key));
+  if (missing.length === 0) return outputs;
+  return {
+    ...outputs,
+    sections: [
+      ...outputs.sections,
+      {
+        id: "task-documents",
+        title: "More documents on this task",
+        ...(agentBuilt ? { hint: "not sorted by the agent yet" } : {}),
+        files: missing.map((doc) => documentFile(doc, issue)),
+      },
+    ],
+  };
+}
 
 export interface ShelfSourceData {
   attachments: IssueAttachment[];
@@ -113,18 +171,11 @@ export function buildFallbackOutputs(
     if (!data) return null;
     const identifier = target.identifier ?? undefined;
     const files: WorkMapOutputFile[] = [];
-    for (const doc of data.documents) {
-      if (HIDDEN_DOCUMENT_KEYS.has(doc.key)) continue;
-      files.push({
-        id: `doc-${doc.id}`.slice(0, 80),
-        name: doc.title?.trim() || doc.key,
-        kind: /^\s*(```json|[{[])/.test(doc.body ?? "") ? "json" : "md",
-        source: { type: "document", issueId: target.id, key: doc.key },
-        issueId: target.id,
-        issueIdentifier: identifier,
-        meta: [identifier, "document", formatDay(doc.updatedAt)].filter(Boolean).join(" · "),
-        description: firstLine(doc.body) ?? `The ${doc.key} document on ${identifier ?? "this task"}.`,
-      });
+    // The plan first, then the rest as they come.
+    const documents = [...data.documents].sort((a, b) => Number(b.key === "plan") - Number(a.key === "plan"));
+    for (const doc of documents) {
+      if (!showsDocument(doc.key, isRoot)) continue;
+      files.push(documentFile(doc, target));
     }
     for (const attachment of data.attachments) {
       const name = attachment.originalFilename ?? "Attachment";

@@ -12,6 +12,7 @@ import {
   countShelf,
   outputFilterGroup,
   outputHref,
+  withTaskDocuments,
   type OutputFilterGroup,
   type ShelfSourceData,
 } from "../../lib/outputs-shelf";
@@ -22,7 +23,12 @@ import "./work-updates.css";
  * The issue Output tab (design B1 · Files shelf): what the work produced, grouped and
  * explained, with a preview of the selected file. Agent-built when the work map has
  * `outputs`; otherwise grouped from the raw files of the issue and its sub-tasks.
+ * The task's own documents open here in full (read, edit, revisions), in place of the
+ * issue page's old Documents section.
  */
+
+/** What the document view shows: one of the task's documents, or the new-document form. */
+export type OutputDocumentView = { kind: "document"; key: string } | { kind: "new" };
 
 const KIND_BADGE: Record<WorkMapOutputFile["kind"], { label: string; bg: string; fg: string }> = {
   json: { label: "JSON", bg: "#EEF2FF", fg: "#3730A3" },
@@ -113,11 +119,23 @@ export function OutputsShelf({
   issue,
   childIssues,
   onAsk,
+  renderDocument,
+  toolbarActions,
+  openDocumentRequest = null,
 }: {
-  issue: Pick<Issue, "id" | "identifier" | "title">;
+  issue: Pick<Issue, "id" | "identifier" | "title"> & Partial<Pick<Issue, "legacyPlanDocument">>;
   childIssues: Array<Pick<Issue, "id" | "identifier" | "title">>;
   /** "Ask the agent about this brief": e.g. switch to the issue's chat. */
   onAsk?: () => void;
+  /**
+   * Draws one of the task's documents in full, or the new-document form. Without it,
+   * documents open by link and there is no "New document".
+   */
+  renderDocument?: (view: OutputDocumentView, actions: { open: (key: string) => void; close: () => void }) => ReactNode;
+  /** More buttons for the Files toolbar (e.g. upload). */
+  toolbarActions?: ReactNode;
+  /** Open this document (a #document-<key> link); the nonce reopens the same key. */
+  openDocumentRequest?: { key: string; nonce: number } | null;
 }) {
   const queryClient = useQueryClient();
   const { data: record } = useQuery({
@@ -133,9 +151,20 @@ export function OutputsShelf({
   const agentOutputs = record?.map?.outputs ?? null;
   const issueIds = useMemo(() => [issue.id, ...childIssues.map((child) => child.id)], [childIssues, issue.id]);
   const { byIssueId, loading } = useShelfSources(issueIds, !agentOutputs);
+  // The task's own documents, always live: an agent-built shelf is a snapshot.
+  const { data: taskDocuments } = useQuery({
+    queryKey: queryKeys.issues.documents(issue.id),
+    queryFn: () => issuesApi.listDocuments(issue.id),
+    staleTime: 30_000,
+  });
   const outputs: WorkMapOutputs = useMemo(
-    () => agentOutputs ?? buildFallbackOutputs(issue, childIssues, byIssueId),
-    [agentOutputs, byIssueId, childIssues, issue],
+    () => withTaskDocuments(
+      agentOutputs ?? buildFallbackOutputs(issue, childIssues, byIssueId),
+      issue,
+      taskDocuments ?? [],
+      { legacyPlan: issue.legacyPlanDocument ?? null, agentBuilt: !!agentOutputs },
+    ),
+    [agentOutputs, byIssueId, childIssues, issue, taskDocuments],
   );
   const issueIdentifierById = useMemo(() => {
     const map = new Map<string, string>();
@@ -152,6 +181,23 @@ export function OutputsShelf({
   );
   const [shared, setShared] = useState(false);
   const report = agentOutputs?.report ?? null;
+  const [openDocument, setOpenDocument] = useState<OutputDocumentView | null>(() =>
+    renderDocument && openDocumentRequest ? { kind: "document", key: openDocumentRequest.key } : null,
+  );
+  useEffect(() => {
+    if (!renderDocument || !openDocumentRequest) return;
+    setOpenDocument({ kind: "document", key: openDocumentRequest.key });
+    setMode("files");
+    // Only a new request reopens; renderDocument changes every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openDocumentRequest?.key, openDocumentRequest?.nonce]);
+  const documentActions = useMemo(() => ({
+    open: (key: string) => setOpenDocument({ kind: "document", key }),
+    close: () => setOpenDocument(null),
+  }), []);
+  /** The task's own documents open in the document view; others open on their task's page. */
+  const opensHere = (file: WorkMapOutputFile) =>
+    renderDocument && file.source?.type === "document" && file.source.issueId === issue.id ? file.source.key : null;
 
   const sections = useMemo(() => {
     const visible = (file: WorkMapOutputFile) => filter === "all" || (filter !== "sources" && outputFilterGroup(file.kind) === filter);
@@ -253,6 +299,11 @@ export function OutputsShelf({
         </nav>
         {mode === "report" ? (
           report?.byline ? <span className="text-[13px] wu-muted">{report.byline}</span> : null
+        ) : openDocument && renderDocument ? (
+          <button type="button" className="wu-btn mr-auto" onClick={documentActions.close}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6" /></svg>
+            All files
+          </button>
         ) : (
           <>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter outputs">
@@ -275,6 +326,13 @@ export function OutputsShelf({
               <button type="button" className="wu-btn" onClick={downloadAll} disabled={downloadable.length === 0} title={downloadable.length === 0 ? "No downloadable files" : `Download ${downloadable.length} files`}>
                 Download all
               </button>
+              {toolbarActions}
+              {renderDocument ? (
+                <button type="button" className="wu-btn" onClick={() => setOpenDocument({ kind: "new" })}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                  New document
+                </button>
+              ) : null}
             </div>
           </>
         )}
@@ -294,6 +352,8 @@ export function OutputsShelf({
         ) : (
           <ReportEmpty building={building} requesting={build.isPending} onBuild={() => build.mutate()} />
         )
+      ) : openDocument && renderDocument ? (
+        <div className="wu-document-view">{renderDocument(openDocument, documentActions)}</div>
       ) : isEmpty ? (
         <div className="wu-card px-6 py-12 text-center wu-muted">
           {loading ? "Loading outputs…" : "No files, documents or links have been produced for this task yet."}
@@ -340,7 +400,13 @@ export function OutputsShelf({
               </section>
             ) : null}
           </div>
-          {selected ? <FilePreview file={selected} issueIdentifierById={issueIdentifierById} /> : null}
+          {selected ? (
+            <FilePreview
+              file={selected}
+              issueIdentifierById={issueIdentifierById}
+              onOpenHere={opensHere(selected) ? () => documentActions.open(opensHere(selected)!) : undefined}
+            />
+          ) : null}
         </div>
       )}
     </div>
@@ -441,11 +507,18 @@ function StatTiles({ stats }: { stats: Array<{ value: string; label: string }> }
   );
 }
 
-function FilePreview({ file, issueIdentifierById }: { file: WorkMapOutputFile; issueIdentifierById: ReadonlyMap<string, string> }) {
+function FilePreview({ file, issueIdentifierById, onOpenHere }: {
+  file: WorkMapOutputFile;
+  issueIdentifierById: ReadonlyMap<string, string>;
+  /** Open the document in this tab instead of following its link. */
+  onOpenHere?: () => void;
+}) {
   const target = outputHref(file, issueIdentifierById);
   const [copied, setCopied] = useState(false);
   const absolute = target ? (target.href.startsWith("http") ? target.href : `${window.location.origin}${target.href}`) : null;
-  const openButton: ReactNode = target
+  const openButton: ReactNode = onOpenHere
+    ? <button type="button" className="wu-btn wu-btn-dark" onClick={onOpenHere}>Open</button>
+    : target
     ? target.internal
       ? <Link to={target.href} className="wu-btn wu-btn-dark wu-plain">Open</Link>
       : <a href={target.href} target="_blank" rel="noreferrer" className="wu-btn wu-btn-dark wu-plain">Open</a>

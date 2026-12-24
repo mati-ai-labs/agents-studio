@@ -146,6 +146,11 @@ export function IssueDocumentsSection({
   imageUploadHandler,
   onVote,
   extraActions,
+  documentKey = null,
+  startNew = false,
+  onDocumentCreated,
+  onDocumentDeleted,
+  onCancelNew,
 }: {
   issue: Issue;
   canDeleteDocuments: boolean;
@@ -160,12 +165,23 @@ export function IssueDocumentsSection({
     options?: { allowSharing?: boolean; reason?: string },
   ) => Promise<void>;
   extraActions?: ReactNode;
+  /** Show this one document only, never folded and without the section header (the Output tab's document view). */
+  documentKey?: string | null;
+  /** Open on the new-document form, without the section header (the Output tab's "New document"). */
+  startNew?: boolean;
+  onDocumentCreated?: (key: string) => void;
+  onDocumentDeleted?: (key: string) => void;
+  /** The new-document form was cancelled. */
+  onCancelNew?: () => void;
 }) {
+  const focused = documentKey !== null || startNew;
   const queryClient = useQueryClient();
   const location = useLocation();
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState<DraftState | null>(null);
+  const [draft, setDraft] = useState<DraftState | null>(() =>
+    startNew ? { key: "", title: "", body: "", baseRevisionId: null, isNew: true } : null,
+  );
   const [documentConflict, setDocumentConflict] = useState<DocumentConflictState | null>(null);
   const [foldedDocumentKeys, setFoldedDocumentKeys] = useState<string[]>(() => loadFoldedDocumentKeys(issue.id));
   const [autosaveDocumentKey, setAutosaveDocumentKey] = useState<string | null>(null);
@@ -255,10 +271,11 @@ export function IssueDocumentsSection({
 
   const deleteDocument = useMutation({
     mutationFn: (key: string) => issuesApi.deleteDocument(issue.id, key),
-    onSuccess: () => {
+    onSuccess: (_result, key) => {
       setError(null);
       setConfirmDeleteKey(null);
       invalidateIssueDocuments();
+      onDocumentDeleted?.(key);
     },
     onError: (err) => {
       setError(err instanceof Error ? err.message : "Failed to delete document");
@@ -350,10 +367,12 @@ export function IssueDocumentsSection({
     if (autosaveDebounceRef.current) {
       clearTimeout(autosaveDebounceRef.current);
     }
+    const wasNew = draft?.isNew ?? false;
     resetAutosaveState();
     setDocumentConflict(null);
     setDraft(null);
     setError(null);
+    if (wasNew) onCancelNew?.();
   };
 
   const commitDraft = useCallback(async (
@@ -434,6 +453,7 @@ export function IssueDocumentsSection({
       });
       syncDocumentCaches(saved);
       invalidateIssueDocuments();
+      if (currentDraft.isNew) onDocumentCreated?.(saved.key);
     };
 
     try {
@@ -472,7 +492,7 @@ export function IssueDocumentsSection({
       setError(err instanceof Error ? err.message : "Failed to save document");
       return false;
     }
-  }, [documentConflict, invalidateIssueDocuments, issue.id, resetAutosaveState, runSave, sortedDocuments, syncDocumentCaches, upsertDocument]);
+  }, [documentConflict, invalidateIssueDocuments, issue.id, onDocumentCreated, resetAutosaveState, runSave, sortedDocuments, syncDocumentCaches, upsertDocument]);
 
   const reloadDocumentFromServer = useCallback((key: string) => {
     if (documentConflict?.key !== key) return;
@@ -690,9 +710,16 @@ export function IssueDocumentsSection({
     );
   };
 
+  const visibleDocuments = documentKey !== null
+    ? sortedDocuments.filter((doc) => doc.key === documentKey)
+    : startNew ? [] : sortedDocuments;
+  const showLegacyPlan = !hasRealPlan && Boolean(issue.legacyPlanDocument) && (!focused || documentKey === "plan");
+  const focusedDocumentMissing = documentKey !== null && documents !== undefined
+    && visibleDocuments.length === 0 && !showLegacyPlan;
+
   return (
     <div className="space-y-3">
-      {isEmpty && !draft?.isNew ? (
+      {focused ? null : isEmpty && !draft?.isNew ? (
         <div className="flex flex-wrap items-center justify-end gap-2 min-w-0">
           {extraActions}
           <Button variant="outline" size="sm" onClick={beginNewDocument} className="shrink-0">
@@ -772,7 +799,13 @@ export function IssueDocumentsSection({
         </div>
       )}
 
-      {!hasRealPlan && issue.legacyPlanDocument ? (
+      {focusedDocumentMissing ? (
+        <p className="rounded-lg border border-border px-4 py-6 text-center text-sm text-muted-foreground">
+          This document no longer exists on this task.
+        </p>
+      ) : null}
+
+      {showLegacyPlan && issue.legacyPlanDocument ? (
         <div
           id="document-plan"
           className={cn(
@@ -791,10 +824,10 @@ export function IssueDocumentsSection({
       ) : null}
 
       <div className="space-y-3">
-        {sortedDocuments.map((doc) => {
+        {visibleDocuments.map((doc) => {
           const activeDraft = draft?.key === doc.key && !draft.isNew ? draft : null;
           const activeConflict = documentConflict?.key === doc.key ? documentConflict : null;
-          const isFolded = foldedDocumentKeys.includes(doc.key);
+          const isFolded = !focused && foldedDocumentKeys.includes(doc.key);
           const rawRevisionHistory = getDocumentRevisions(doc.key);
           const revisionState = deriveDocumentRevisionState(doc, rawRevisionHistory);
           const revisionHistory = revisionState.revisions;
@@ -825,15 +858,17 @@ export function IssueDocumentsSection({
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 min-w-0">
-                    <button
-                      type="button"
-                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
-                      onClick={() => toggleFoldedDocument(doc.key)}
-                      aria-label={isFolded ? `Expand ${doc.key} document` : `Collapse ${doc.key} document`}
-                      aria-expanded={!isFolded}
-                    >
-                      {isFolded ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                    </button>
+                    {focused ? null : (
+                      <button
+                        type="button"
+                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+                        onClick={() => toggleFoldedDocument(doc.key)}
+                        aria-label={isFolded ? `Expand ${doc.key} document` : `Collapse ${doc.key} document`}
+                        aria-expanded={!isFolded}
+                      >
+                        {isFolded ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                      </button>
+                    )}
                     <span className="shrink-0 rounded-full border border-border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
                       {doc.key}
                     </span>
