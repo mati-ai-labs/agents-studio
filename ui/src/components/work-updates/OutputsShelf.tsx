@@ -15,6 +15,7 @@ import {
   type OutputFilterGroup,
   type ShelfSourceData,
 } from "../../lib/outputs-shelf";
+import { OutputsReport, reportToMarkdown } from "./OutputsReport";
 import "./work-updates.css";
 
 /**
@@ -111,9 +112,12 @@ function useShelfSources(issueIds: string[], enabled: boolean) {
 export function OutputsShelf({
   issue,
   childIssues,
+  onAsk,
 }: {
   issue: Pick<Issue, "id" | "identifier" | "title">;
   childIssues: Array<Pick<Issue, "id" | "identifier" | "title">>;
+  /** "Ask the agent about this brief": e.g. switch to the issue's chat. */
+  onAsk?: () => void;
 }) {
   const queryClient = useQueryClient();
   const { data: record } = useQuery({
@@ -143,6 +147,11 @@ export function OutputsShelf({
   const [filter, setFilter] = useState<Filter>("all");
   const [groupBy, setGroupBy] = useState<GroupBy>("stage");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [mode, setMode] = useState<"files" | "report">(() =>
+    typeof window !== "undefined" && window.location.hash === "#output-report" ? "report" : "files",
+  );
+  const [shared, setShared] = useState(false);
+  const report = agentOutputs?.report ?? null;
 
   const sections = useMemo(() => {
     const visible = (file: WorkMapOutputFile) => filter === "all" || (filter !== "sources" && outputFilterGroup(file.kind) === filter);
@@ -206,41 +215,86 @@ export function OutputsShelf({
   };
 
   const building = record?.status === "building";
+
+  // A citation or "Built from" row opens that file in the Files shelf.
+  const openFile = (fileId: string) => {
+    setFilter("all");
+    setSelectedId(fileId);
+    setMode("files");
+  };
+  const exportReport = () => {
+    if (!report) return;
+    const blob = new Blob([reportToMarkdown(report)], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${issue.identifier ?? "report"} brief.md`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  };
+  const shareReport = () => {
+    const url = `${window.location.origin}${window.location.pathname}#output-report`;
+    void navigator.clipboard?.writeText(url).then(() => {
+      setShared(true);
+      window.setTimeout(() => setShared(false), 2000);
+    });
+  };
   const isEmpty = counts.total === 0 && counts.sources === 0;
 
   return (
     <div className="wu wu-shelf flex flex-col gap-5" style={{ background: "transparent" }}>
-      {/* One row, as in the design: output mode · type filters · actions. */}
+      {/* One row, as in the design: output mode · type filters · actions (Report: mode · byline). */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="Output mode" className="wu-segment">
-          <button type="button" aria-current="page">Files</button>
-          <button type="button" aria-disabled="true" title="The synthesized report view is coming next" style={{ cursor: "default" }}>Report</button>
+          <button type="button" aria-current={mode === "files" ? "page" : undefined} onClick={() => setMode("files")}>Files</button>
+          <button type="button" aria-current={mode === "report" ? "page" : undefined} onClick={() => setMode("report")}>Report</button>
         </nav>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter outputs">
-          {filterButton("all", "All")}
-          {(Object.keys(OUTPUT_FILTER_LABELS) as OutputFilterGroup[])
-            .filter((group) => counts.byGroup[group] > 0)
-            .map((group) => filterButton(group, OUTPUT_FILTER_LABELS[group], counts.byGroup[group]))}
-          {counts.sources > 0 ? filterButton("sources", "Sources cited", counts.sources) : null}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <ExplainButton
-            agentBuilt={!!agentOutputs}
-            building={building}
-            requesting={build.isPending}
-            onBuild={() => build.mutate()}
-          />
-          <button type="button" className="wu-btn" onClick={() => setGroupBy((current) => (current === "stage" ? "type" : "stage"))}>
-            Group by: {groupBy === "stage" ? "Stage" : "Type"}
-          </button>
-          <button type="button" className="wu-btn" onClick={downloadAll} disabled={downloadable.length === 0} title={downloadable.length === 0 ? "No downloadable files" : `Download ${downloadable.length} files`}>
-            Download all
-          </button>
-        </div>
+        {mode === "report" ? (
+          report?.byline ? <span className="text-[13px] wu-muted">{report.byline}</span> : null
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter outputs">
+              {filterButton("all", "All")}
+              {(Object.keys(OUTPUT_FILTER_LABELS) as OutputFilterGroup[])
+                .filter((group) => counts.byGroup[group] > 0)
+                .map((group) => filterButton(group, OUTPUT_FILTER_LABELS[group], counts.byGroup[group]))}
+              {counts.sources > 0 ? filterButton("sources", "Sources cited", counts.sources) : null}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <ExplainButton
+                agentBuilt={!!agentOutputs}
+                building={building}
+                requesting={build.isPending}
+                onBuild={() => build.mutate()}
+              />
+              <button type="button" className="wu-btn" onClick={() => setGroupBy((current) => (current === "stage" ? "type" : "stage"))}>
+                Group by: {groupBy === "stage" ? "Stage" : "Type"}
+              </button>
+              <button type="button" className="wu-btn" onClick={downloadAll} disabled={downloadable.length === 0} title={downloadable.length === 0 ? "No downloadable files" : `Download ${downloadable.length} files`}>
+                Download all
+              </button>
+            </div>
+          </>
+        )}
       </div>
       <ShelfStatus building={building} record={record ?? null} error={build.error instanceof Error ? build.error.message : null} />
 
-      {isEmpty ? (
+      {mode === "report" ? (
+        report ? (
+          <OutputsReport
+            report={report}
+            onOpenFile={openFile}
+            onExport={exportReport}
+            onShare={shareReport}
+            onAsk={() => onAsk?.()}
+            shared={shared}
+          />
+        ) : (
+          <ReportEmpty building={building} requesting={build.isPending} onBuild={() => build.mutate()} />
+        )
+      ) : isEmpty ? (
         <div className="wu-card px-6 py-12 text-center wu-muted">
           {loading ? "Loading outputs…" : "No files, documents or links have been produced for this task yet."}
         </div>
@@ -288,6 +342,25 @@ export function OutputsShelf({
           </div>
           {selected ? <FilePreview file={selected} issueIdentifierById={issueIdentifierById} /> : null}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Report mode before an agent has written the brief. */
+function ReportEmpty({ building, requesting, onBuild }: { building: boolean; requesting: boolean; onBuild: () => void }) {
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-[14px] px-6 py-14 text-center" style={{ background: "var(--wu-surface)", border: "1px solid var(--wu-border)" }}>
+      <b className="text-[15px] font-semibold">{building ? "An agent is writing the report" : "No report yet"}</b>
+      <p className="m-0 max-w-[520px] text-[13px] leading-5 wu-muted">
+        {building
+          ? "It's reading every output of this work. The brief appears here when it's done."
+          : "An agent can read every output of this work and write a one-page brief: the verdicts, why it's interesting, watch-outs, key numbers, gaps and next steps, with each line linked to the file it came from."}
+      </p>
+      {building ? null : (
+        <button type="button" className="wu-btn wu-btn-dark" onClick={onBuild} disabled={requesting}>
+          {requesting ? "Starting…" : "Write the report with an agent"}
+        </button>
       )}
     </div>
   );

@@ -107,4 +107,56 @@ describe("OutputsShelf", () => {
     expect(container.textContent).not.toContain("Final record");
     expect(container.textContent).toContain("YC directory (yc-oss)");
   });
+
+  it("Report: offers to have an agent write it, then shows the brief with citations that open the file", async () => {
+    const base = {
+      issueId: "root", status: "ready" as const, error: null, buildIssueId: null, buildIssueIdentifier: null,
+      builderAgentId: null, generatedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    };
+    record = { ...base, map: the1440 };
+    await render();
+    const modeButton = (label: string) =>
+      [...container.querySelectorAll('nav[aria-label="Output mode"] button')].find((button) => button.textContent === label) as HTMLButtonElement;
+    await act(async () => modeButton("Report").click());
+    expect(modeButton("Report").getAttribute("aria-current")).toBe("page");
+    expect(container.textContent).toContain("No report yet");
+    expect([...container.querySelectorAll("button")].some((button) => button.textContent === "Write the report with an agent")).toBe(true);
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    record = {
+      ...base,
+      map: {
+        ...the1440,
+        outputs: {
+          ...the1440.outputs!,
+          report: {
+            byline: "Written by the YC Analysis Agent · Dec 21",
+            title: "YC & emerging ventures, week of Dec 21",
+            summary: "Healthcare admin is the strongest new bet.",
+            verdicts: [{ label: "mdhub", value: "16 / 25", tone: "amber" }, { label: "Final score", value: "[Score]", pending: true }],
+            sections: [
+              { title: "Why it's interesting", width: "half", points: [{ text: "3 of 6 companies show customer proof", refs: [{ label: "Ember · THE-1441", tone: "sky", fileId: "ember-partners" }] }] },
+              { title: "Snapshot", width: "full", stats: [{ value: "11", label: "YC batches pulled" }] },
+            ],
+            builtFrom: [{ label: "Weekly YC scan report", meta: "THE-1440", short: "SC", tone: "violet", fileId: "report" }],
+          },
+        },
+      },
+    };
+    await render();
+    await act(async () => modeButton("Report").click());
+    const text = container.textContent ?? "";
+    expect(text).toContain("Written by the YC Analysis Agent · Dec 21");
+    expect(text).toContain("YC & emerging ventures, week of Dec 21");
+    expect(text).toContain("16 / 25");
+    expect(text).toContain("Built from 1 output");
+    expect(container.querySelector("[data-pending]")?.textContent).toContain("[Score]");
+
+    // A citation opens that file in Files.
+    const cite = [...container.querySelectorAll("button")].find((button) => button.textContent === "Ember · THE-1441")!;
+    await act(async () => cite.click());
+    expect(modeButton("Files").getAttribute("aria-current")).toBe("page");
+    expect(container.querySelector('aside[aria-label="Preview"]')!.textContent).toContain("14 established companies");
+  });
 });
