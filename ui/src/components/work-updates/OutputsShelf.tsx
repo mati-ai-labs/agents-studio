@@ -5,7 +5,6 @@ import { Link } from "@/lib/router";
 import { issuesApi } from "../../api/issues";
 import { workMapsApi } from "../../api/workMaps";
 import { queryKeys } from "../../lib/queryKeys";
-import { timeAgo } from "../../lib/timeAgo";
 import { cn } from "../../lib/utils";
 import {
   OUTPUT_FILTER_LABELS,
@@ -210,17 +209,13 @@ export function OutputsShelf({
   const isEmpty = counts.total === 0 && counts.sources === 0;
 
   return (
-    <div className="wu flex flex-col gap-4 rounded-xl" style={{ background: "transparent" }}>
-      <ShelfBanner
-        agentBuilt={!!agentOutputs}
-        building={building}
-        record={record ?? null}
-        requesting={build.isPending}
-        error={build.error instanceof Error ? build.error.message : null}
-        onBuild={() => build.mutate()}
-      />
-
+    <div className="wu wu-shelf flex flex-col gap-5" style={{ background: "transparent" }}>
+      {/* One row, as in the design: output mode · type filters · actions. */}
       <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="Output mode" className="wu-segment">
+          <button type="button" aria-current="page">Files</button>
+          <button type="button" disabled title="The synthesized report view is coming next" style={{ opacity: 0.55, cursor: "default" }}>Report</button>
+        </nav>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter outputs">
           {filterButton("all", "All")}
           {(Object.keys(OUTPUT_FILTER_LABELS) as OutputFilterGroup[])
@@ -228,7 +223,13 @@ export function OutputsShelf({
             .map((group) => filterButton(group, OUTPUT_FILTER_LABELS[group], counts.byGroup[group]))}
           {counts.sources > 0 ? filterButton("sources", "Sources cited", counts.sources) : null}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <ExplainButton
+            agentBuilt={!!agentOutputs}
+            building={building}
+            requesting={build.isPending}
+            onBuild={() => build.mutate()}
+          />
           <button type="button" className="wu-btn" onClick={() => setGroupBy((current) => (current === "stage" ? "type" : "stage"))}>
             Group by: {groupBy === "stage" ? "Stage" : "Type"}
           </button>
@@ -237,6 +238,7 @@ export function OutputsShelf({
           </button>
         </div>
       </div>
+      <ShelfStatus building={building} record={record ?? null} error={build.error instanceof Error ? build.error.message : null} />
 
       {isEmpty ? (
         <div className="wu-card px-6 py-12 text-center wu-muted">
@@ -244,14 +246,14 @@ export function OutputsShelf({
         </div>
       ) : (
         <div className="flex flex-col items-start gap-5 xl:flex-row">
-          <div className="flex w-full min-w-0 flex-1 flex-col gap-5">
+          <div className="wu-shelf-main flex w-full min-w-0 flex-1 flex-col gap-5">
             {sections.map((section) => (
               <section key={section.id} className="flex flex-col gap-2.5">
                 <div className="flex flex-wrap items-baseline gap-2.5">
                   <h2 className="m-0 text-sm font-semibold">{section.title}</h2>
                   {section.hint ? <span className="text-xs wu-muted">{section.hint}</span> : null}
                 </div>
-                <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))" }}>
+                <div className={cn("grid gap-3", section.files.length >= 4 ? "wu-shelf-grid-4" : "wu-shelf-grid-3")}>
                   {section.files.map((file) => (
                     <FileCard key={file.id} file={file} selected={selected?.id === file.id} onSelect={() => setSelectedId(file.id)} />
                   ))}
@@ -291,43 +293,37 @@ export function OutputsShelf({
   );
 }
 
-function ShelfBanner({
-  agentBuilt,
-  building,
-  record,
-  requesting,
-  error,
-  onBuild,
-}: {
+/** Asks an agent to sort and explain the outputs (same run as the work map). */
+function ExplainButton({ agentBuilt, building, requesting, onBuild }: {
   agentBuilt: boolean;
   building: boolean;
-  record: IssueWorkMapRecord | null;
   requesting: boolean;
-  error: string | null;
   onBuild: () => void;
 }) {
-  let message: string;
-  if (building) message = `An agent is going through this work's files to explain them${record?.buildIssueIdentifier ? ` (${record.buildIssueIdentifier})` : ""}. This updates when it's done.`;
-  else if (agentBuilt) message = `Explained by an agent from the work's history${record?.generatedAt ? ` ${timeAgo(record.generatedAt)}` : ""}.`;
-  else if (record?.status === "failed") message = record.error ?? "The last build didn't finish.";
-  else message = "Grouped automatically by task. Have an agent sort these into stages and explain what each file holds and why it matters.";
+  if (agentBuilt && !building) return null;
   return (
-    <div
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-[13px]"
-      style={{
-        border: `1px solid ${agentBuilt && !building ? "var(--wu-border)" : "var(--wu-amber-line)"}`,
-        background: agentBuilt && !building ? "var(--wu-surface)" : "var(--wu-amber-card)",
-      }}
-      role="status"
+    <button
+      type="button"
+      className="wu-btn"
+      onClick={onBuild}
+      disabled={building || requesting}
+      title="Have an agent sort these into stages and explain what each file holds and why it matters"
     >
-      <span className="wu-text-2">{error ?? message}</span>
-      {building ? null : (
-        <button type="button" className={agentBuilt ? "wu-btn wu-btn-sm" : "wu-btn wu-btn-dark wu-btn-sm"} onClick={onBuild} disabled={requesting}>
-          {requesting ? "Starting…" : agentBuilt ? "Rebuild" : "Explain these outputs"}
-        </button>
-      )}
-    </div>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
+      </svg>
+      {building ? "Explaining…" : requesting ? "Starting…" : "Explain with agent"}
+    </button>
   );
+}
+
+function ShelfStatus({ building, record, error }: { building: boolean; record: IssueWorkMapRecord | null; error: string | null }) {
+  const message = error
+    ?? (building
+      ? `An agent is going through this work's files${record?.buildIssueIdentifier ? ` (${record.buildIssueIdentifier})` : ""}; this updates when it's done.`
+      : record?.status === "failed" ? record.error ?? "The last explanation didn't finish." : null);
+  if (!message) return null;
+  return <p className="-mt-3 m-0 text-xs wu-muted" role="status">{message}</p>;
 }
 
 function FileCard({ file, selected, onSelect }: { file: WorkMapOutputFile; selected: boolean; onSelect: () => void }) {
@@ -348,7 +344,7 @@ function FileCard({ file, selected, onSelect }: { file: WorkMapOutputFile; selec
         <KindTile kind={file.kind} />
         <span className="flex min-w-0 flex-col">
           <b className="text-[13px] font-semibold [overflow-wrap:anywhere]">{file.name}</b>
-          {file.meta ? <span className="truncate text-xs wu-muted">{file.meta}</span> : null}
+          {file.meta ? <span className="text-xs wu-muted [overflow-wrap:anywhere]">{file.meta}</span> : null}
         </span>
       </span>
       <span className="line-clamp-3 text-xs leading-[17px] wu-text-2">{file.description}</span>
@@ -383,7 +379,7 @@ function FilePreview({ file, issueIdentifierById }: { file: WorkMapOutputFile; i
     : null;
   return (
     <aside
-      className="flex w-full shrink-0 flex-col gap-4 rounded-[14px] p-5 xl:sticky xl:top-4 xl:w-[440px]"
+      className="flex w-full shrink-0 flex-col gap-4 rounded-[14px] p-5 xl:sticky xl:top-4 xl:w-[540px]"
       style={{ background: "var(--wu-surface)", border: "1px solid var(--wu-border)" }}
       aria-label="Preview"
     >
@@ -394,9 +390,9 @@ function FilePreview({ file, issueIdentifierById }: { file: WorkMapOutputFile; i
           {file.meta ? <span className="text-xs wu-muted">{file.meta}</span> : null}
         </div>
       </div>
-      <div className="flex flex-col gap-2">
-        {file.badge ? <span><span className={cn("wu-chip", TONE_CHIP[file.badge.tone])}>{file.badge.label}</span></span> : null}
-        <p className="m-0 text-[13px] leading-relaxed wu-text-2">{file.description}</p>
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        {file.badge ? <span className={cn("wu-chip", TONE_CHIP[file.badge.tone])}>{file.badge.label}</span> : null}
+        <span className="text-xs leading-[17px] wu-text-2">{file.description}</span>
       </div>
       {file.stats && file.stats.length > 0 ? <StatTiles stats={file.stats} /> : null}
       {file.highlights?.map((highlight) => (

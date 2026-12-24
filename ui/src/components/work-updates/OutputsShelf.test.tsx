@@ -69,12 +69,13 @@ describe("OutputsShelf", () => {
     record = null;
     await render();
     const text = container.textContent ?? "";
-    expect(text).toContain("Grouped automatically by task");
+    expect([...container.querySelectorAll("button")].some((button) => button.textContent?.includes("Explain with agent"))).toBe(true);
     expect(text).toContain("This task");
     expect(text).toContain("Weekly report");
     expect(text).toContain("Batches grew this week");
     expect(text).toContain("snapshot.json");
-    expect(container.querySelector('button[aria-pressed="true"]')?.textContent).toBe("All");
+    expect(container.querySelector('[aria-label="Filter outputs"] button[aria-pressed="true"]')?.textContent).toBe("All");
+    expect(container.querySelector('nav[aria-label="Output mode"] [aria-current="page"]')?.textContent).toBe("Files");
   });
 
   it("shows the agent-built shelf: stages, badges, preview with numbers, highlights and sources", async () => {
@@ -84,6 +85,7 @@ describe("OutputsShelf", () => {
     };
     await render();
     const text = container.textContent ?? "";
+    expect([...container.querySelectorAll("button")].some((button) => button.textContent?.includes("Explain with agent"))).toBe(false);
     expect(text).toContain("Final record");
     expect(text).toContain("Deep dives");
     expect(text).toContain("Validation 16/25");

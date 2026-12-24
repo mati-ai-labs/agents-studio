@@ -288,3 +288,12 @@
 .wu-agent-cell { border-right: 1px solid var(--wu-border); border-radius: 18px 0 0 18px; }
 /* A pill wider than its card shrinks and ends in "…" so the "+N" count stays visible. */
 .wu-wm-pill-fit { display: inline-block; min-width: 0; max-width: 100%; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Outputs shelf grids: 3 or 4 columns like the design, fewer in a narrow page. */
+.wu-shelf-main { container-type: inline-size; }
+.wu-shelf-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.wu-shelf-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@container (max-width: 820px) { .wu-shelf-grid-4 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 640px) { .wu-shelf-grid-3, .wu-shelf-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 420px) { .wu-shelf-grid-3, .wu-shelf-grid-4 { grid-template-columns: minmax(0, 1fr); } }
+.wu-segment > button:disabled { cursor: default; }
