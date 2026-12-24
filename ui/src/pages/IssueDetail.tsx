@@ -78,6 +78,7 @@ import { IssueWorkspaceCard } from "../components/IssueWorkspaceCard";
 import type { MentionOption } from "../components/MarkdownEditor";
 import { ImageGalleryModal } from "../components/ImageGalleryModal";
 import { IssueOutputPanel, IssuePropertiesStrip } from "../components/IssueOutputPanel";
+import { OutputsShelf } from "../components/work-updates/OutputsShelf";
 import { ScrollToBottom } from "../components/ScrollToBottom";
 import { StatusIcon } from "../components/StatusIcon";
 import { PriorityIcon } from "../components/PriorityIcon";
@@ -2651,25 +2652,11 @@ export function IssueDetail() {
     }
   }, [issue?.status, issue?.id]);
 
-  // When Output tab is active, show IssueOutputPanel in the right properties panel
+  // The Output tab is the full-width Files shelf, which has its own preview, so the right
+  // panel stays closed while it's active.
   useEffect(() => {
     if (detailTab !== "output") return;
-    if (!panelIssue) {
-      closePanel();
-      return;
-    }
-    openPanel(
-      "Output",
-      <IssueOutputPanel
-        issue={panelIssue}
-        childIssues={panelChildIssues}
-        attachments={attachmentList}
-        isLoading={attachmentsLoading}
-        onImageClick={handleChatImageClick}
-        onUpdate={handleIssuePropertiesUpdate}
-      />
-    );
-    return () => closePanel();
+    closePanel();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailTab, issuePanelKey, outputPanelKey]);
 
@@ -3928,18 +3915,7 @@ export function IssueDetail() {
         </TabsContent>
 
         <TabsContent value="output">
-          {/* On desktop the output shows in the right panel while this tab is active. That
-              panel is hidden below md, so on phones render the same panel inline here. */}
-          {isMobile ? (
-            <IssueOutputPanel
-              issue={panelIssue ?? issue}
-              childIssues={panelChildIssues}
-              attachments={attachmentList}
-              isLoading={attachmentsLoading}
-              onImageClick={handleChatImageClick}
-              onUpdate={handleIssuePropertiesUpdate}
-            />
-          ) : null}
+          {detailTab === "output" ? <OutputsShelf issue={issue} childIssues={childIssues} /> : null}
         </TabsContent>
 
         {activePluginTab && (
