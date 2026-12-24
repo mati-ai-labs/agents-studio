@@ -467,7 +467,7 @@ function IssueDetailLoadingState({
   const identifier = headerSeed?.identifier ?? headerSeed?.id.slice(0, 8) ?? null;
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="space-y-6">
       <div className="space-y-3">
         <Skeleton className="h-3 w-40" />
 
@@ -3234,8 +3234,8 @@ export function IssueDetail() {
   );
 
   return (
-    // The Output tab's files shelf uses the full page width, like its design.
-    <div className={cn("space-y-6", detailTab === "output" ? "max-w-none" : "max-w-3xl")}>
+    // The issue page uses the full width of the content area.
+    <div className="space-y-6">
       {/* Parent chain breadcrumb */}
       {ancestors.length > 0 && (
         <nav className="flex items-center gap-1 text-xs text-muted-foreground flex-wrap">
