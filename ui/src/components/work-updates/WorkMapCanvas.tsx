@@ -53,6 +53,17 @@ const STATUS_META: Record<NonNullable<WorkMapNode["status"]>, { label: string; c
   skipped: { label: "Skipped", color: "var(--wu-bar-gray)" },
 };
 
+/** How a connection reads from the selected card's side: "Started by X", "Produced Y". */
+const RELATION_WORDS: Record<WorkMapEdge["kind"], { in: string; out: string }> = {
+  flow: { in: "After", out: "Then" },
+  creates: { in: "Started by", out: "Started" },
+  uses: { in: "Used by", out: "Used" },
+  produces: { in: "Produced by", out: "Produced" },
+  writes: { in: "Updated by", out: "Updated" },
+  retry: { in: "Retry of", out: "Retried as" },
+  returns: { in: "Returned from", out: "Returned to" },
+};
+
 const MIN_ZOOM = 0.25;
 const READABLE_ZOOM = 0.62;
 const MAX_ZOOM = 2;
@@ -432,7 +443,8 @@ function ItemPills({ items }: { items: string[] }) {
     const moreWidth = 34;
     let used = 0;
     for (let index = 0; index < pills.length; index += 1) {
-      const width = pills[index]!.offsetWidth + 4;
+      // scrollWidth is the pill's natural width, even when it has shrunk to fit.
+      const width = pills[index]!.scrollWidth + 4;
       const needsMore = index < pills.length - 1;
       if (used + width + (needsMore ? moreWidth : 0) > available) {
         count = Math.max(1, index);
@@ -445,7 +457,7 @@ function ItemPills({ items }: { items: string[] }) {
   return (
     <span ref={rowRef} className="relative mt-auto flex min-w-0 shrink-0 flex-nowrap items-center gap-1 overflow-hidden">
       {items.map((item, index) => (
-        <span key={item} data-pill className="wu-wm-pill max-w-full shrink-0 truncate" style={index < shown ? undefined : { position: "absolute", visibility: "hidden", pointerEvents: "none" }} title={item}>
+        <span key={item} data-pill className="wu-wm-pill wu-wm-pill-fit" style={index < shown ? undefined : { position: "absolute", visibility: "hidden", pointerEvents: "none" }} title={item}>
           {item}
         </span>
       ))}
@@ -526,11 +538,16 @@ function NodeDetails({
         key={`${direction}-${edge.from}-${edge.to}`}
         type="button"
         onClick={() => onSelect(other.id)}
-        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-[var(--wu-subtle)]"
+        className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left text-[13px] hover:bg-[var(--wu-subtle)]"
       >
-        <span className="h-0.5 w-4 shrink-0 rounded" style={{ background: EDGE_STYLE[edge.kind].stroke }} />
-        <span className="shrink-0 text-xs wu-muted">{direction === "in" ? `${EDGE_STYLE[edge.kind].label} from` : EDGE_STYLE[edge.kind].label}</span>
-        <span className="min-w-0 truncate font-medium">{other.title}</span>
+        <span className="mt-[7px] h-0.5 w-4 shrink-0 rounded" style={{ background: EDGE_STYLE[edge.kind].stroke }} />
+        <span className="flex min-w-0 flex-col">
+          <span className="text-[11.5px] wu-muted">
+            {RELATION_WORDS[edge.kind][direction]}
+            {edge.label ? ` · ${edge.label}` : ""}
+          </span>
+          <span className="font-medium leading-snug">{other.title}</span>
+        </span>
       </button>
     );
   };
@@ -543,7 +560,7 @@ function NodeDetails({
     ) : null;
 
   return (
-    <aside data-wm-ui className="wu-wm-details absolute bottom-3 right-3 top-3 flex w-[340px] max-w-[calc(100%-24px)] flex-col overflow-hidden" aria-label="Card details">
+    <aside data-wm-ui className="wu-wm-details absolute bottom-3 right-3 top-3 flex w-[380px] max-w-[calc(100%-24px)] flex-col overflow-hidden" aria-label="Card details">
       <div className="flex items-start gap-2 px-4 pb-3 pt-4" style={{ borderBottom: "1px solid var(--wu-border)" }}>
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <span className="flex flex-wrap items-center gap-2">
@@ -561,28 +578,46 @@ function NodeDetails({
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3 text-[13px]">
-        {node.detail ? <p className="m-0 leading-relaxed wu-text-2">{node.detail}</p> : null}
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 text-[13px]">
+        <section className="flex flex-col gap-1.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wider wu-muted">What happened</span>
+          {node.detail ? (
+            <p className="m-0 whitespace-pre-line text-[14px] leading-[1.6]">{node.detail}</p>
+          ) : (
+            <p className="m-0 text-[13px] leading-relaxed wu-muted">
+              No explanation was written for this step. Rebuild the map to get one.
+            </p>
+          )}
+        </section>
         {node.items && node.items.length > 0 ? (
           <div className="flex flex-wrap gap-1.5">{node.items.map((item) => <span key={item} className="wu-wm-pill">{item}</span>)}</div>
         ) : null}
-        <dl className="m-0 grid grid-cols-[88px_1fr] gap-x-3 gap-y-1.5">
-          {lane ? (<><dt className="wu-muted">Who / where</dt><dd className="m-0">{lane.label}</dd></>) : null}
-          {when ? (<><dt className="wu-muted">When</dt><dd className="m-0">{when}</dd></>) : null}
-          {node.ref ? (<><dt className="wu-muted">Reference</dt><dd className="m-0 break-all font-mono text-xs">{node.ref}</dd></>) : null}
-          {node.runId ? (<><dt className="wu-muted">Run</dt><dd className="m-0 truncate font-mono text-xs">{node.runId}</dd></>) : null}
-        </dl>
+        {lane || when ? (
+          <dl className="m-0 grid grid-cols-[64px_1fr] gap-x-3 gap-y-1.5">
+            {lane ? (<><dt className="wu-muted">Who</dt><dd className="m-0">{lane.label}</dd></>) : null}
+            {when ? (<><dt className="wu-muted">When</dt><dd className="m-0">{when}</dd></>) : null}
+          </dl>
+        ) : null}
         {incoming.length > 0 ? (
           <div className="flex flex-col gap-0.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider wu-muted">Came from</span>
+            <span className="text-[11px] font-semibold uppercase tracking-wider wu-muted">What led here</span>
             {incoming.map((edge) => relation(edge, "in"))}
           </div>
         ) : null}
         {outgoing.length > 0 ? (
           <div className="flex flex-col gap-0.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider wu-muted">Led to</span>
+            <span className="text-[11px] font-semibold uppercase tracking-wider wu-muted">What happened next</span>
             {outgoing.map((edge) => relation(edge, "out"))}
           </div>
+        ) : null}
+        {node.ref || node.runId ? (
+          <details className="text-xs wu-muted">
+            <summary className="cursor-pointer select-none">Technical details</summary>
+            <dl className="m-0 mt-2 grid grid-cols-[72px_1fr] gap-x-3 gap-y-1">
+              {node.ref ? (<><dt>Reference</dt><dd className="m-0 break-all font-mono">{node.ref}</dd></>) : null}
+              {node.runId ? (<><dt>Run</dt><dd className="m-0 break-all font-mono">{node.runId}</dd></>) : null}
+            </dl>
+          </details>
         ) : null}
       </div>
       {issue || primaryIdentifier ? (
