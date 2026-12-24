@@ -311,6 +311,76 @@ describe("IssueDocumentsSection", () => {
     queryClient.clear();
   });
 
+  it("in the Output tab: shows one document without the section header, and says when it's gone", async () => {
+    const issue = createIssue();
+    const root = createRoot(container);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    mockIssuesApi.listDocuments.mockResolvedValue([
+      createIssueDocument({ id: "doc-queue", key: "innovation-queue", title: "Innovation Queue", body: "Partners sent" }),
+      createIssueDocument({ id: "doc-partners", key: "partners", title: "Partner Registry", body: "Living list" }),
+    ]);
+    mockIssuesApi.deleteDocument.mockResolvedValue(undefined);
+    const onDocumentDeleted = vi.fn();
+    const renderWith = async (documentKey: string) => {
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <IssueDocumentsSection issue={issue} canDeleteDocuments documentKey={documentKey} onDocumentDeleted={onDocumentDeleted} />
+          </QueryClientProvider>,
+        );
+      });
+      await flush();
+      await flush();
+    };
+
+    await renderWith("innovation-queue");
+    expect(container.textContent).toContain("Partners sent");
+    expect(container.textContent).not.toContain("Living list");
+    expect(container.textContent).not.toContain("New document");
+    expect(container.querySelector('[aria-label="Collapse innovation-queue document"]')).toBeNull();
+
+    // Deleting it tells the Output tab, which goes back to the files.
+    const buttons = () => [...container.querySelectorAll("button")];
+    await act(async () => buttons().find((entry) => entry.textContent?.includes("Delete document"))!.click());
+    await act(async () => buttons().find((entry) => entry.textContent?.trim() === "Delete")!.click());
+    await flush();
+    expect(mockIssuesApi.deleteDocument).toHaveBeenCalledWith(issue.id, "innovation-queue");
+    expect(onDocumentDeleted).toHaveBeenCalledWith("innovation-queue");
+
+    await renderWith("no-such-doc");
+    expect(container.textContent).toContain("This document no longer exists on this task.");
+
+    await act(async () => root.unmount());
+    queryClient.clear();
+  });
+
+  it("in the Output tab: opens on the new-document form and reports cancel", async () => {
+    const issue = createIssue();
+    const root = createRoot(container);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    mockIssuesApi.listDocuments.mockResolvedValue([createIssueDocument({ key: "partners", body: "Living list" })]);
+    const onCancelNew = vi.fn();
+    const render = async () => {
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <IssueDocumentsSection issue={issue} canDeleteDocuments={false} startNew onCancelNew={onCancelNew} />
+          </QueryClientProvider>,
+        );
+      });
+      await flush();
+    };
+    await render();
+    expect(container.querySelector('input[placeholder="Document key"]')).not.toBeNull();
+    expect(container.textContent).not.toContain("Living list");
+    const buttons = () => [...container.querySelectorAll("button")];
+    await act(async () => buttons().find((entry) => entry.textContent?.includes("Cancel"))!.click());
+    expect(onCancelNew).toHaveBeenCalledTimes(1);
+
+    await act(async () => root.unmount());
+    queryClient.clear();
+  });
+
   it("shows the restored document body immediately after a revision restore", async () => {
     const blankLatestDocument = createIssueDocument({
       body: "",
