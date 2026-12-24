@@ -214,7 +214,7 @@ export function OutputsShelf({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="Output mode" className="wu-segment">
           <button type="button" aria-current="page">Files</button>
-          <button type="button" disabled title="The synthesized report view is coming next" style={{ opacity: 0.55, cursor: "default" }}>Report</button>
+          <button type="button" aria-disabled="true" title="The synthesized report view is coming next" style={{ cursor: "default" }}>Report</button>
         </nav>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter outputs">
           {filterButton("all", "All")}
@@ -274,7 +274,7 @@ export function OutputsShelf({
                         {source.label}
                       </>
                     );
-                    const className = "inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs wu-plain";
+                    const className = "inline-flex min-h-8 items-center gap-1.5 rounded-[8px] px-2.5 text-xs wu-plain";
                     const style = { border: "1px solid var(--wu-border)", background: "var(--wu-surface)", color: "var(--wu-text)" };
                     return source.url ? (
                       <a key={source.label} href={source.url} target="_blank" rel="noreferrer" className={className} style={style}>{chip}</a>
@@ -332,7 +332,7 @@ function FileCard({ file, selected, onSelect }: { file: WorkMapOutputFile; selec
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
-      className="flex min-w-0 flex-col gap-2.5 rounded-xl p-3.5 text-left"
+      className="flex min-w-0 flex-col gap-2.5 rounded-[12px] p-3.5 text-left"
       style={{
         background: "var(--wu-surface)",
         border: selected ? "1.5px solid var(--wu-focus)" : "1px solid var(--wu-border)",
@@ -347,7 +347,7 @@ function FileCard({ file, selected, onSelect }: { file: WorkMapOutputFile; selec
           {file.meta ? <span className="text-xs wu-muted [overflow-wrap:anywhere]">{file.meta}</span> : null}
         </span>
       </span>
-      <span className="line-clamp-3 text-xs leading-[17px] wu-text-2">{file.description}</span>
+      <span className="text-xs leading-[17px] wu-text-2">{file.description}</span>
       {file.badge ? (
         <span><span className={cn("wu-chip", TONE_CHIP[file.badge.tone])}>{file.badge.label}</span></span>
       ) : null}
@@ -359,9 +359,9 @@ function StatTiles({ stats }: { stats: Array<{ value: string; label: string }> }
   return (
     <div className="grid grid-cols-3 gap-2">
       {stats.map((stat) => (
-        <div key={`${stat.label}-${stat.value}`} className="flex min-w-0 flex-col rounded-[10px] px-3 py-2.5" style={{ background: "var(--wu-subtle)" }}>
-          <b className="truncate text-lg font-bold" title={stat.value}>{stat.value}</b>
-          <span className="text-xs leading-4 wu-text-2">{stat.label}</span>
+        <div key={`${stat.label}-${stat.value}`} className="flex min-w-0 flex-col rounded-[10px] px-3 py-2.5" style={{ background: "var(--wu-subtle)", lineHeight: "normal" }}>
+          <b className="truncate text-[18px] font-bold" style={{ lineHeight: "normal" }} title={stat.value}>{stat.value}</b>
+          <span className="text-xs wu-text-2" style={{ lineHeight: "normal" }}>{stat.label}</span>
         </div>
       ))}
     </div>
@@ -379,20 +379,21 @@ function FilePreview({ file, issueIdentifierById }: { file: WorkMapOutputFile; i
     : null;
   return (
     <aside
-      className="flex w-full shrink-0 flex-col gap-4 rounded-[14px] p-5 xl:sticky xl:top-4 xl:w-[540px]"
+      className="flex w-full shrink-0 flex-col gap-4 rounded-[14px] p-5 xl:sticky xl:top-4 xl:w-[542px]"
       style={{ background: "var(--wu-surface)", border: "1px solid var(--wu-border)" }}
       aria-label="Preview"
     >
       <div className="flex items-center gap-3">
         <KindTile kind={file.kind} />
-        <div className="flex min-w-0 flex-col">
+        <div className="flex min-w-0 flex-col" style={{ lineHeight: "normal" }}>
           <b className="text-base font-semibold [overflow-wrap:anywhere]">{file.name}</b>
           {file.meta ? <span className="text-xs wu-muted">{file.meta}</span> : null}
         </div>
       </div>
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      {/* As in the design: the verdict chip with a one-line note beside it. */}
+      <div className="flex flex-wrap items-center gap-2">
         {file.badge ? <span className={cn("wu-chip", TONE_CHIP[file.badge.tone])}>{file.badge.label}</span> : null}
-        <span className="text-xs leading-[17px] wu-text-2">{file.description}</span>
+        <span className="text-xs wu-text-2">{file.note ?? file.description}</span>
       </div>
       {file.stats && file.stats.length > 0 ? <StatTiles stats={file.stats} /> : null}
       {file.highlights?.map((highlight) => (
@@ -400,7 +401,7 @@ function FilePreview({ file, issueIdentifierById }: { file: WorkMapOutputFile; i
           <b className="text-[13px] font-semibold">{highlight.title}</b>
           {highlight.stats && highlight.stats.length > 0 ? <StatTiles stats={highlight.stats} /> : null}
           {highlight.bullets && highlight.bullets.length > 0 ? (
-            <ul className="m-0 flex list-disc flex-col gap-0.5 pl-[18px] text-[13px] wu-text-2">
+            <ul className="m-0 flex list-disc flex-col gap-0.5 pl-[18px] text-[13px] wu-text-2" style={{ lineHeight: "normal" }}>
               {highlight.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}
             </ul>
           ) : null}

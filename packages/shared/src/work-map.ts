@@ -106,6 +106,8 @@ export const workMapOutputFileSchema = z.object({
   /** One or two plain sentences: what is in it and why it matters. */
   description: text(600),
   badge: z.object({ label: text(40), tone: z.enum(WORK_MAP_TONES).default("gray") }).optional(),
+  /** One short line shown beside the badge in the preview, e.g. "All 58 criteria have at least proxy-level coverage". */
+  note: z.string().trim().max(160).optional(),
   /** Headline numbers from inside the file. */
   stats: z.array(workMapStatSchema).max(9).optional(),
   /** Short sections in the preview: a heading with numbers and/or bullet points. */

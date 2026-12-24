@@ -765,7 +765,7 @@ The issue's **Output tab** shows everything this work produced as a shelf of fil
   - \`issueIdentifier\` and a short \`meta\` line ("Source discovery · Sep 30").
   - A plain-English \`description\` of what is inside and why it matters ("58 criteria, 25 sources and 24 documented gaps for the whole niche").
 - **Open the important files** and pull out what a reader wants at a glance:
-  - a \`badge\` for the verdict ("PASS", "Partial coverage", "Tier A"; tone green/amber/red/violet/sky/gray);
+  - a \`badge\` for the verdict ("PASS", "Partial coverage", "Tier A"; tone green/amber/red/violet/sky/gray), and a short \`note\` that goes beside it ("All 58 criteria have at least proxy-level coverage");
   - \`stats\` (headline numbers);
   - \`highlights\` (a heading with numbers or up to 8 short bullets, e.g. "Biggest gaps");
   - \`usedBy\` (later steps that relied on it).
