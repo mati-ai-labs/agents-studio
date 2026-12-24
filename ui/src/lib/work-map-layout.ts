@@ -29,10 +29,16 @@ export const WORK_MAP_GEOMETRY = {
   agentColumnWidth: 230,
   /** Timeline: gap between steps across a band; arrows and their labels run in it. */
   timelineColGap: 112,
+  /**
+   * Timeline: columns the staircase may use before a band wraps back to the left
+   * (a band with more steps than this widens the canvas instead).
+   */
+  timelineColumns: 4,
 } as const;
 
 export interface PlacedNode {
   node: WorkMapNode;
+  /** Map: step column. Timeline: grid column across the canvas (shared by every band). */
   column: number;
   /** Timeline: index of the agent band (in `lanes`) the card sits in. */
   band?: number;
@@ -255,10 +261,31 @@ function layoutVerticalTimeline(map: WorkMap): WorkMapLayout {
     else bands.push({ laneId: row.laneId, slots: [row.nodes] });
   }
 
+  // Staircase: a band starts one column right of the card it carries on from, so the
+  // arrow steps down and across instead of doubling back to the left edge. A band that
+  // would run past the last column wraps back to the left, like a new line of text.
+  const columnCount = Math.max(G.timelineColumns, ...bands.map((band) => band.slots.length));
+  const bandOf = new Map<string, number>();
+  const slotOf = new Map<string, number>();
+  bands.forEach((band, index) => band.slots.forEach((slot, slotIndex) => slot.forEach((node) => {
+    bandOf.set(node.id, index);
+    slotOf.set(node.id, slotIndex);
+  })));
+  const bandStart: number[] = [];
+  bands.forEach((band, index) => {
+    let start = 0;
+    for (const edge of map.edges) {
+      if (bandOf.get(edge.to) !== index) continue;
+      const fromBand = bandOf.get(edge.from);
+      if (fromBand === undefined || fromBand >= index) continue;
+      start = Math.max(start, bandStart[fromBand]! + slotOf.get(edge.from)! + 1 - slotOf.get(edge.to)!);
+    }
+    bandStart.push(start + band.slots.length > columnCount ? 0 : start);
+  });
+
   const contentLeft = G.pad + G.agentColumnWidth + G.timelineColGap;
   const slotPitch = G.nodeWidth + G.timelineColGap;
-  const widest = Math.max(1, ...bands.map((band) => band.slots.length));
-  const totalWidth = contentLeft + widest * slotPitch - G.timelineColGap + G.pad + 32;
+  const totalWidth = contentLeft + columnCount * slotPitch - G.timelineColGap + G.pad + 32;
 
   const placed: PlacedNode[] = [];
   const lanes: PlacedLane[] = [];
@@ -270,12 +297,13 @@ function layoutVerticalTimeline(map: WorkMap): WorkMapLayout {
     rowY.push(top);
     const times: number[] = [];
     band.slots.forEach((slot, slotIndex) => {
+      const column = bandStart[index]! + slotIndex;
       slot.forEach((node, stack) => {
         placed.push({
           node,
-          column: slotIndex,
+          column,
           band: index,
-          x: contentLeft + slotIndex * slotPitch,
+          x: contentLeft + column * slotPitch,
           y: top + G.rowPadding + stack * (G.nodeHeight + G.rowGap),
           width: G.nodeWidth,
           height: G.nodeHeight,
@@ -331,6 +359,15 @@ function timelineEdgePath(from: PlacedNode, to: PlacedNode, bands: PlacedLane[])
   if (fromBand === toBand && to.column === from.column + 1) {
     if (y1 === y2) return { path: roundedPath([[x1, y1], [x2, y2]]), labelX: (x1 + x2) / 2, labelY: y1 };
     return { path: roundedPath([[x1, y1], [outX, y1], [outX, y2], [x2, y2]]), labelX: outX, labelY: (y1 + y2) / 2 };
+  }
+  // Staircase: the target sits one column right in a later band. Down the channel between
+  // the two columns (no card is ever there) and in from the left.
+  if (toBand > fromBand && to.column === from.column + 1) {
+    return {
+      path: roundedPath([[x1, y1], [outX, y1], [outX, y2], [x2, y2]]),
+      labelX: outX,
+      labelY: to.y + 14,
+    };
   }
   // Anything else: out to the channel on the source's right, along the gap between bands,
   // down (or up) the channel on the target's left, and in from the left.

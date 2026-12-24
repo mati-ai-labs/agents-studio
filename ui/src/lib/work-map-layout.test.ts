@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { workMapSchema } from "@paperclipai/shared";
 import fixture from "./__fixtures__/the-1440-work-map.json";
+import fixtureV2 from "./__fixtures__/the-1440-work-map-v2.json";
 import { assignColumns, layoutWorkMap, WORK_MAP_GEOMETRY } from "./work-map-layout";
 
 const map = workMapSchema.parse(fixture);
@@ -90,6 +91,47 @@ describe("THE-1440 reference work map", () => {
       const sorted = [...ys].sort((a, b) => a - b);
       for (let index = 1; index < sorted.length; index += 1) {
         expect(sorted[index]! - sorted[index - 1]!).toBeGreaterThanOrEqual(WORK_MAP_GEOMETRY.nodeHeight);
+      }
+    }
+  });
+});
+
+describe("timeline staircase (THE-1440 as rebuilt with a Deep dives lane)", () => {
+  const layout = layoutWorkMap(workMapSchema.parse(fixtureV2), "timeline");
+  const node = (id: string) => layout.nodes.find((placed) => placed.node.id === id)!;
+  /** Points of the polyline, ignoring the rounded-corner curves. */
+  const points = (path: string) => [...path.matchAll(/[ML] ([\d.-]+) ([\d.-]+)/g)].map((match) => [Number(match[1]), Number(match[2])]);
+
+  it("starts a band one column right of the card it carries on from", () => {
+    expect(node("t1440").column).toBe(node("fire").column + 1);
+    expect(node("pull").column).toBe(node("t1440").column + 1);
+    expect(node("ask").column).toBe(node("close").column + 1);
+    expect(node("expl").column).toBe(node("ask").column + 1);
+    expect(node("t1442").column).toBe(node("pick").column + 1);
+    expect(node("reg").column).toBe(node("t1443").column + 1);
+  });
+
+  it("steps down and across without doubling back", () => {
+    for (const [from, to] of [["fire", "t1440"], ["t1440", "pull"], ["close", "ask"], ["pick", "t1442"], ["t1443", "reg"]]) {
+      const placed = layout.edges.find((entry) => entry.edge.from === from && entry.edge.to === to)!;
+      const xs = points(placed.path).map(([x]) => x!);
+      for (let index = 1; index < xs.length; index += 1) expect(xs[index]!, `${from} → ${to}`).toBeGreaterThanOrEqual(xs[index - 1]!);
+    }
+  });
+
+  it("wraps a band that would run past the last column instead of widening the canvas", () => {
+    // The scan's four steps can't start right of "pull", so they start back at the left.
+    expect(node("fb").column).toBe(0);
+    const columns = Math.max(...layout.nodes.map((placed) => placed.column)) + 1;
+    expect(columns).toBe(WORK_MAP_GEOMETRY.timelineColumns);
+  });
+
+  it("never overlaps two cards", () => {
+    for (const a of layout.nodes) {
+      for (const b of layout.nodes) {
+        if (a === b) continue;
+        const overlap = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+        expect(overlap, `${a.node.id} / ${b.node.id}`).toBe(false);
       }
     }
   });
