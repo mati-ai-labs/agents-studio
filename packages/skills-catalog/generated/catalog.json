@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "packageName": "@paperclipai/skills-catalog",
   "packageVersion": "0.3.1",
-  "generatedAt": "2026-07-15T22:20:53.895Z",
+  "generatedAt": "2026-12-26T18:44:57.367Z",
   "skills": [
     {
       "id": "paperclipai:bundled:docs:doc-maintenance",
@@ -72,6 +72,46 @@
         }
       ],
       "contentHash": "sha256:88dc13560371fb364963782cb4f6eeb4090fcde92ee3774479428ed6b90e11c1"
+    },
+    {
+      "id": "paperclipai:bundled:paperclip-operations:memory-dreamer",
+      "key": "paperclipai/bundled/paperclip-operations/memory-dreamer",
+      "kind": "bundled",
+      "category": "paperclip-operations",
+      "slug": "memory-dreamer",
+      "name": "memory-dreamer",
+      "description": "Review one agent's Claude Code memory for one project, merge duplicates, flag stale or contradicted notes, re-index orphans, and mine a few new insights from recent runs. Writes a reviewable proposal; changes apply only after acceptance.",
+      "path": "catalog/bundled/paperclip-operations/memory-dreamer",
+      "entrypoint": "SKILL.md",
+      "trustLevel": "scripts_executables",
+      "compatibility": "compatible",
+      "defaultInstall": false,
+      "recommendedForRoles": [
+        "general",
+        "manager"
+      ],
+      "requires": [],
+      "tags": [
+        "paperclip",
+        "memory",
+        "agents",
+        "maintenance"
+      ],
+      "files": [
+        {
+          "path": "SKILL.md",
+          "kind": "skill",
+          "sizeBytes": 7408,
+          "sha256": "edde724830f817f25b6997ec487b2ec1d91e809df634b7701ee28c10109c25ba"
+        },
+        {
+          "path": "scripts/scan-memory.mjs",
+          "kind": "script",
+          "sizeBytes": 7446,
+          "sha256": "a6a9d56548fd0d18bca0d8ccc0c096b9cbd2a429e8e1840c495db44add552eb6"
+        }
+      ],
+      "contentHash": "sha256:551388b500bf2d3b80f9b4c6621dbca49eab89ca3507a8d0021f9e3ea4e9b9c3"
     },
     {
       "id": "paperclipai:bundled:paperclip-operations:reflection-coach",

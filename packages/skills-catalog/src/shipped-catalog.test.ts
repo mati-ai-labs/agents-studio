@@ -7,6 +7,7 @@ import { catalogManifest, catalogSkills, resolveCatalogSkillRef } from "./index.
 const EXPECTED_BUNDLED_KEYS = [
   "paperclipai/bundled/docs/doc-maintenance",
   "paperclipai/bundled/paperclip-operations/issue-triage",
+  "paperclipai/bundled/paperclip-operations/memory-dreamer",
   "paperclipai/bundled/paperclip-operations/reflection-coach",
   "paperclipai/bundled/paperclip-operations/summarize-status",
   "paperclipai/bundled/paperclip-operations/task-planning",
@@ -127,7 +128,9 @@ describe("shipped skills catalog", () => {
     // hard-stop findings. Static assets (svg/html templates, e.g. the wireframe skill)
     // carry the "assets" trust level and are installable.
     const scriptBearing = catalogSkills.filter((skill) => skill.trustLevel === "scripts_executables");
+    // memory-dreamer ships a read-only scanner (scripts/scan-memory.mjs) that never writes.
     expect(scriptBearing.map((skill) => skill.key)).toEqual([
+      "paperclipai/bundled/paperclip-operations/memory-dreamer",
       "paperclipai/optional/research/last30days",
     ]);
   });

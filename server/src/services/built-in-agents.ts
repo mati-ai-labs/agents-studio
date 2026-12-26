@@ -206,6 +206,41 @@ const FALLBACK_SUMMARIZER_SKILL = [
   "",
 ].join("\n");
 
+const FALLBACK_MEMORY_DREAMER_INSTRUCTIONS = [
+  "You are Memory Dreamer, a built-in maintenance agent at Paperclip.",
+  "",
+  "Review one agent's Claude Code memory for one project and propose a clean-up (keep, reindex, merge, update, drop, plus at most 5 evidence-backed new notes) using the `memory-dreamer` skill.",
+  "Never dream over your own memory. Never write to a memory directory until a board user accepts the proposal, and then only in a separate run after a dated backup.",
+  "",
+].join("\n");
+
+const FALLBACK_MEMORY_DREAMER_ROUTINE = [
+  "Dream over one agent's memory and propose a clean-up.",
+  "",
+  "Paused by default. Proposal-only: memory files change only after an accepted confirmation, in a separate run, after a dated backup.",
+  "",
+].join("\n");
+
+const FALLBACK_MEMORY_DREAMER_SKILL = [
+  "---",
+  "name: memory-dreamer",
+  "description: Review one agent's Claude Code memory for one project and propose a clean-up. Changes apply only after acceptance.",
+  "key: paperclipai/bundled/paperclip-operations/memory-dreamer",
+  "---",
+  "",
+  "# Memory Dreamer",
+  "",
+  "Read one agent's memory notes and recent runs, then publish a proposal that merges duplicates, flags stale notes with evidence, and re-indexes orphans. Never write memory files before an accepted confirmation.",
+  "",
+].join("\n");
+
+const FALLBACK_MEMORY_DREAMER_SCAN_SCRIPT = [
+  "#!/usr/bin/env node",
+  "console.error(\"memory-dreamer scan script was not bundled with this server build.\");",
+  "process.exit(1);",
+  "",
+].join("\n");
+
 const warnedBuiltInTextFallbacks = new Set<string>();
 const warnedBuiltInTextReadErrors = new Set<string>();
 
@@ -298,6 +333,23 @@ const SUMMARIZER_SKILL = readBuiltInTextWithFallback(
   ],
   FALLBACK_SUMMARIZER_SKILL,
 );
+
+function readMemoryDreamerSkillFile(relativePath: string, fallbackText: string) {
+  const catalogPath = `catalog/bundled/paperclip-operations/memory-dreamer/${relativePath}`;
+  return readBuiltInTextWithFallback(
+    `memory-dreamer/${relativePath}`,
+    [
+      path.resolve(moduleDir, "../../../packages/skills-catalog", catalogPath),
+      ...(skillsCatalogRoot ? [path.join(skillsCatalogRoot, catalogPath)] : []),
+    ],
+    fallbackText,
+  );
+}
+
+const MEMORY_DREAMER_INSTRUCTIONS = readBuiltInText("memory-dreamer/AGENTS.md", FALLBACK_MEMORY_DREAMER_INSTRUCTIONS);
+const MEMORY_DREAMER_ROUTINE = readBuiltInText("memory-dreamer/routines/memory-dream.md", FALLBACK_MEMORY_DREAMER_ROUTINE);
+const MEMORY_DREAMER_SKILL = readMemoryDreamerSkillFile("SKILL.md", FALLBACK_MEMORY_DREAMER_SKILL);
+const MEMORY_DREAMER_SCAN_SCRIPT = readMemoryDreamerSkillFile("scripts/scan-memory.mjs", FALLBACK_MEMORY_DREAMER_SCAN_SCRIPT);
 
 const DEFINITIONS = validateBuiltInAgentDefinitions([
   {
@@ -460,6 +512,77 @@ const DEFINITIONS = validateBuiltInAgentDefinitions([
             label: "Daily stale-summary refresh",
             enabled: false,
             cronExpression: "0 8 * * *",
+            timezone: "UTC",
+          },
+        ],
+      },
+    },
+  },
+  {
+    key: "memory-dreamer",
+    displayName: "Memory Dreamer",
+    featureKeys: ["memory-dreamer"],
+    shortPurpose:
+      "Reviews one agent's Claude Code memory for one project, proposes merges, stale-note drops and orphan re-indexing with evidence, and applies them only after acceptance.",
+    defaultInstructions: MEMORY_DREAMER_INSTRUCTIONS,
+    defaultRole: "general",
+    defaultTitle: "Memory Dreamer",
+    defaultIcon: "brain",
+    defaultPermissions: {
+      canCreateAgents: false,
+      canCreateSkills: false,
+      builtInMutationPolicy: {
+        requiresDisplayedDiff: true,
+        requiresAcceptedTaskInteraction: true,
+        applyInSeparateFollowUpRun: true,
+      },
+    },
+    defaultStatus: "paused",
+    defaultManager: "single_root_agent",
+    // Memory lives in Claude Code's per-cwd project store, so only claude_local can read it.
+    allowedAdapterTypes: ["claude_local"],
+    defaultAdapterType: "claude_local",
+    defaultAdapterConfig: {
+      model: "claude-sonnet-4-6",
+    },
+    defaultBudgetMonthlyCents: 0,
+    bundle: {
+      stockVersion: "2026-12-26",
+      instructions: {
+        entryFile: "AGENTS.md",
+        files: {
+          "AGENTS.md": MEMORY_DREAMER_INSTRUCTIONS,
+        },
+      },
+      skill: {
+        skillKey: "memory-dreamer",
+        displayName: "Memory Dreamer",
+        slug: "memory-dreamer",
+        canonicalKey: "paperclipai/bundled/paperclip-operations/memory-dreamer",
+        files: {
+          "memory-dreamer/SKILL.md": MEMORY_DREAMER_SKILL,
+          "memory-dreamer/scripts/scan-memory.mjs": MEMORY_DREAMER_SCAN_SCRIPT,
+        },
+      },
+      routine: {
+        routineKey: "memory-dream",
+        title: "Dream over one agent's memory and propose a clean-up",
+        description: MEMORY_DREAMER_ROUTINE,
+        status: "paused",
+        priority: "low",
+        concurrencyPolicy: "skip_if_active",
+        catchUpPolicy: "skip_missed",
+        variables: [
+          { name: "targetAgentId", label: "Target agent id (blank = pick one)", type: "text", defaultValue: "", required: false, options: [] },
+          { name: "projectId", label: "Project id (blank = agent's latest project)", type: "text", defaultValue: "", required: false, options: [] },
+          { name: "runCount", label: "Recent runs to mine", type: "number", defaultValue: 20, required: true, options: [] },
+        ],
+        triggers: [
+          {
+            kind: "schedule",
+            label: "Nightly memory dream",
+            enabled: false,
+            cronExpression: "0 3 * * *",
             timezone: "UTC",
           },
         ],

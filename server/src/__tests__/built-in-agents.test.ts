@@ -157,7 +157,7 @@ describeEmbeddedPostgres("built-in agents", () => {
 
   it("validates the static registry and rejects invalid definitions", () => {
     const definitions = listBuiltInAgentDefinitions();
-    expect(definitions.map((definition) => definition.key).sort()).toEqual(["briefs", "learning", "reflection-coach", "summarizer"]);
+    expect(definitions.map((definition) => definition.key).sort()).toEqual(["briefs", "learning", "memory-dreamer", "reflection-coach", "summarizer"]);
     const summarizer = definitions.find((definition) => definition.key === "summarizer");
     expect(summarizer).toMatchObject({
       defaultAdapterType: "claude_local",
@@ -639,6 +639,76 @@ describeEmbeddedPostgres("built-in agents", () => {
     expect(coachGrantKeys).not.toContain("skills:create");
   });
 
+  it("auto-provisions a paused, claude_local-only Memory Dreamer with its scan script and a disabled nightly routine", async () => {
+    const companyId = await seedCompany({ requireApproval: false });
+    await agentService(db).create(companyId, {
+      name: "CEO",
+      role: "ceo",
+      status: "idle",
+      adapterType: "codex_local",
+      adapterConfig: { model: "gpt-5.4" },
+      runtimeConfig: {},
+      permissions: {},
+    });
+
+    const definition = listBuiltInAgentDefinitions().find((entry) => entry.key === "memory-dreamer");
+    expect(definition).toMatchObject({
+      allowedAdapterTypes: ["claude_local"],
+      defaultAdapterType: "claude_local",
+      defaultStatus: "paused",
+    });
+    expect(Object.keys(definition!.bundle!.skill.files).sort()).toEqual([
+      "memory-dreamer/SKILL.md",
+      "memory-dreamer/scripts/scan-memory.mjs",
+    ]);
+    expect(definition!.bundle!.skill.files["memory-dreamer/scripts/scan-memory.mjs"]).toContain("export function scanMemoryDir");
+    expect(definition!.bundle!.routine.description).toContain("{{targetAgentId}}");
+
+    await reconcileBuiltInAgentsOnStartup(db);
+    const state = await builtInAgentService(db).get(companyId, "memory-dreamer");
+    expect(state).toMatchObject({
+      status: "paused",
+      agent: {
+        companyId,
+        name: "Memory Dreamer",
+        title: "Memory Dreamer",
+        icon: "brain",
+        adapterType: "claude_local",
+        permissions: { canCreateAgents: false, canCreateSkills: false },
+      },
+    });
+    expect(state.resources.map((resource) => [resource.resourceKind, resource.stockStatus])).toEqual([
+      ["instructions", "stock_current"],
+      ["skill", "stock_current"],
+      ["routine", "stock_current"],
+    ]);
+    expect(readPaperclipSkillSyncPreference(state.agent!.adapterConfig as Record<string, unknown>).desiredSkills).toContain(
+      "paperclipai/bundled/paperclip-operations/memory-dreamer",
+    );
+
+    const [routine] = await db
+      .select()
+      .from(routines)
+      .where(and(eq(routines.companyId, companyId), eq(routines.assigneeAgentId, state.agentId!)));
+    expect(routine).toMatchObject({
+      title: "Dream over one agent's memory and propose a clean-up",
+      status: "paused",
+      originId: "memory-dreamer:memory-dream",
+    });
+    expect((routine!.variables as Array<{ name: string }>).map((variable) => variable.name).sort()).toEqual([
+      "projectId",
+      "runCount",
+      "targetAgentId",
+    ]);
+    const [trigger] = await db.select().from(routineTriggers).where(eq(routineTriggers.routineId, routine!.id));
+    expect(trigger).toMatchObject({
+      kind: "schedule",
+      enabled: false,
+      cronExpression: "0 3 * * *",
+      timezone: "UTC",
+    });
+  });
+
   it("recreates missing managed resource bindings idempotently during concurrent reconcile", async () => {
     const companyId = await seedCompany({ requireApproval: false });
     await agentService(db).create(companyId, {
@@ -697,8 +767,8 @@ describeEmbeddedPostgres("built-in agents", () => {
     const result = await reconcileBuiltInAgentsOnStartup(db);
 
     expect(result).toMatchObject({
-      autoEnsured: 2,
-      pendingApprovals: 2,
+      autoEnsured: 3,
+      pendingApprovals: 3,
     });
     const state = await builtInAgentService(db).get(companyId, "reflection-coach");
     expect(state).toMatchObject({
@@ -735,7 +805,7 @@ describeEmbeddedPostgres("built-in agents", () => {
     });
 
     const pendingReconcile = await reconcileBuiltInAgentsOnStartup(db);
-    expect(pendingReconcile.pendingApprovals).toBe(2);
+    expect(pendingReconcile.pendingApprovals).toBe(3);
     const stillPending = await builtInAgentService(db).get(companyId, "reflection-coach");
     expect(stillPending).toMatchObject({
       status: "pending_approval",
@@ -771,7 +841,7 @@ describeEmbeddedPostgres("built-in agents", () => {
     const agentRows = await db.select().from(agents).where(eq(agents.companyId, companyId));
     expect(agentRows.filter((row) => readBuiltInAgentMarker(row.metadata)?.key === "reflection-coach")).toHaveLength(1);
     const approvalRows = await db.select().from(approvals).where(eq(approvals.companyId, companyId));
-    expect(approvalRows).toHaveLength(2);
+    expect(approvalRows).toHaveLength(3);
   });
 
   it("preserves Reflection Coach instruction drift on reconcile and restores it on reset", async () => {
