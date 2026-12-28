@@ -75,6 +75,10 @@ describe("KitImportPreview", () => {
     expect(onToggle).toHaveBeenCalledWith("outbound", true);
   });
 
+  it("shows raw cron for lists and ranges it cannot describe", () => {
+    expect(describeKitCron(["7,37 6-23 * * 1-5"])).toBe("7,37 6-23 * * 1-5");
+  });
+
   it("describes multiple windows", () => {
     expect(describeKitCron(["0 8 * * 1-5", "0 14 * * 1-5"])).toContain(" · ");
   });

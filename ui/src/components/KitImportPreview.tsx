@@ -19,8 +19,15 @@ export interface KitImportPreviewProps {
   onAgentChange: (agentId: string | null) => void;
 }
 
+// describeSchedule only understands a single fixed time; lists/ranges in the hour or minute fields
+// (e.g. "7,37 6-23 * * 1-5") would render as nonsense, so show those as raw cron.
+function describeOne(cron: string): string {
+  const [minute, hour] = cron.trim().split(/\s+/);
+  return /^\d+$/.test(minute ?? "") && /^\d+$/.test(hour ?? "") ? describeSchedule(cron) : cron;
+}
+
 export function describeKitCron(cron: string[]): string {
-  return cron.length === 0 ? "No schedule" : cron.map((c) => describeSchedule(c)).join(" · ");
+  return cron.length === 0 ? "No schedule" : cron.map(describeOne).join(" · ");
 }
 
 export function KitImportPreview({
