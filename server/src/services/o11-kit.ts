@@ -94,7 +94,10 @@ export function parseO11KitManifest(raw: unknown, expectedSlug?: string): O11Kit
     throw badRequest("o11 kit manifest is not a JSON object");
   }
   const m = raw as Record<string, unknown>;
-  if (m.kit !== 1) {
+  // The JSON API at /v1/kits/<slug> does not send a format version (it lives in
+  // kit.md frontmatter), so a missing `kit` means format 1. Reject only an explicit
+  // different version.
+  if (m.kit !== undefined && m.kit !== null && m.kit !== 1) {
     throw badRequest(
       `Unsupported o11 kit manifest version (${JSON.stringify(m.kit ?? null)}); only kit format 1 is supported`,
     );

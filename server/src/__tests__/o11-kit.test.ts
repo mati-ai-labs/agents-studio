@@ -64,9 +64,15 @@ describe("o11 manifest parsing", () => {
     expect(m.skills).toEqual(["ostack-follow-ups", "ostack-outbound", "ostack-setup"]);
   });
 
+  it("accepts the live API manifest, which has no kit version field", () => {
+    expect("kit" in manifestJson).toBe(false);
+    expect(parseO11KitManifest({ ...manifestJson, kit: null }, "gtm").slug).toBe("gtm");
+    expect(parseO11KitManifest({ ...manifestJson, kit: 1 }, "gtm").slug).toBe("gtm");
+  });
+
   it("fails clearly on other manifest versions and slug mismatch", () => {
     expect(() => parseO11KitManifest({ ...manifestJson, kit: 2 })).toThrow(/kit format 1/);
-    expect(() => parseO11KitManifest({ ...manifestJson, kit: undefined })).toThrow(/kit format 1/);
+    expect(() => parseO11KitManifest({ ...manifestJson, kit: "2" })).toThrow(/kit format 1/);
     expect(() => parseO11KitManifest(manifestJson, "other")).toThrow(/does not match/);
     expect(() => parseO11KitManifest([])).toThrow();
   });
