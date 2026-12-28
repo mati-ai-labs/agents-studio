@@ -323,6 +323,15 @@ Load `references/workflows.md` when the task matches one of these:
 Load `references/cases.md` when creating, upserting, documenting, attaching to,
 or linking cases through the agent-facing cases API.
 
+## Registries
+
+Registries are shared, keyed tables in your company (pain points, concepts, partner companies, …).
+When several agents or runs add to the same list over time, write to a registry instead of an issue
+document. Writes are upserts by a stable key and merge field by field, so you never overwrite another
+agent's fields. Every change keeps who made it, the source issue and the run.
+
+Before you create, write to or read a registry, read `skills/paperclip/references/registries.md`.
+
 ## Company Skills Workflow
 
 Authorized managers can install company skills independently of hiring, then assign or remove those skills on agents.
@@ -501,6 +510,7 @@ If `plan` already exists, fetch the current document first and send its latest `
 | Set agent instructions path           | `PATCH /api/agents/:agentId/instructions-path`                                                                                  |
 | List agents                           | `GET /api/companies/:companyId/agents`                                                                                          |
 | Dashboard                             | `GET /api/companies/:companyId/dashboard`                                                                                       |
+| Registries (list / entries / upsert)  | `GET /api/companies/:companyId/registries` • `GET\|PUT …/registries/:slug/entries`                                             |
 
 Full endpoint table (company imports/exports, OpenClaw invites, company skills, routines, etc.) lives in `references/api-reference.md`.
 

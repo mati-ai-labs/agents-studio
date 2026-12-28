@@ -29,6 +29,8 @@ import { Activity } from "./pages/Activity";
 import { SearchFund } from "./pages/SearchFund";
 import { Dashboards } from "./pages/Dashboards";
 import { DashboardView } from "./pages/DashboardView";
+import { Registries } from "./pages/Registries";
+import { RegistryView } from "./pages/RegistryView";
 import { Inbox } from "./pages/Inbox";
 import { CompanySettings } from "./pages/CompanySettings";
 import { CompanyEnvironments } from "./pages/CompanyEnvironments";
@@ -144,6 +146,8 @@ function boardRoutes() {
       <Route path="costs" element={<Costs />} />
       <Route path="dashboards" element={<Dashboards />} />
       <Route path="dashboards/:dashboardId" element={<DashboardView />} />
+      <Route path="registries" element={<Registries />} />
+      <Route path="registries/:registryId" element={<RegistryView />} />
       <Route path="searchfund" element={<SearchFund />} />
       <Route path="searchfund/:tab" element={<SearchFund />} />
       <Route path="activity" element={<Activity />} />
