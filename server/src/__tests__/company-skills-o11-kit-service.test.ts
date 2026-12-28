@@ -75,7 +75,10 @@ describeEmbeddedPostgres("companySkillService o11 kit import", () => {
 
     const second = await svc.importFromSource(companyId, "https://go.o11.ai/kits/gtm", { fetch: makeFetch("v2") });
     expect(second.imported.map((s) => s.id).sort()).toEqual(first.imported.map((s) => s.id).sort());
-    const rows = await db.select().from(companySkills);
+    // Bundled skills are seeded alongside; count only the kit's rows.
+    const rows = (await db.select().from(companySkills)).filter(
+      (row) => row.sourceLocator === "https://go.o11.ai/kits/gtm",
+    );
     expect(rows).toHaveLength(3);
     const updated = await svc.readFile(companyId, outbound.id, "references/writing.md");
     expect(updated?.content).toContain("v2");
