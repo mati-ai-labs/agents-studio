@@ -309,11 +309,37 @@ export interface CompanySkillResetRequest {
 
 export interface CompanySkillImportRequest {
   source: string;
+  /** Allow kits whose license is not MIT/Apache-2.0/BSD (o11 kit imports only). */
+  allowProprietary?: boolean;
+}
+
+export interface O11KitWorkflow {
+  id: string;
+  skill: string;
+  summary: string | null;
+  /** 5-field cron expressions, one per schedule window. Empty when the kit declares no schedule. */
+  cron: string[];
+}
+
+export interface O11KitSummary {
+  slug: string;
+  title: string;
+  release: string | null;
+  license: string | null;
+  effects: string[];
+  skills: string[];
+  workflows: O11KitWorkflow[];
+}
+
+export interface O11KitPreview extends O11KitSummary {
+  fileCount: number;
 }
 
 export interface CompanySkillImportResult {
   imported: CompanySkill[];
   warnings: string[];
+  /** Present when the source was an o11 kit. */
+  kit?: O11KitSummary;
 }
 
 export interface CompanySkillProjectScanRequest {

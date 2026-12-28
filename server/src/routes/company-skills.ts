@@ -334,6 +334,17 @@ export function companySkillRoutes(db: Db) {
     res.json(await svc.categoryCounts(companyId));
   });
 
+  router.get("/companies/:companyId/skills/kit-preview", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    const source = firstQueryString(req.query.source);
+    if (!source) {
+      res.status(400).json({ error: "source query parameter is required" });
+      return;
+    }
+    res.json(await svc.previewKit(source));
+  });
+
   router.get("/companies/:companyId/skills/:skillId", async (req, res) => {
     const companyId = req.params.companyId as string;
     const skillId = req.params.skillId as string;
@@ -1096,7 +1107,9 @@ export function companySkillRoutes(db: Db) {
       const companyId = req.params.companyId as string;
       const source = String(req.body.source ?? "");
       await assertCanMutateCompanySkills(req, companyId, "skills.import", () => skillImportPolicyResource(source));
-      const result = await svc.importFromSource(companyId, source);
+      const result = await svc.importFromSource(companyId, source, {
+        allowProprietary: req.body.allowProprietary === true,
+      });
 
       const actor = getActorInfo(req);
       await logActivity(db, {
@@ -1114,6 +1127,7 @@ export function companySkillRoutes(db: Db) {
           importedCount: result.imported.length,
           importedSlugs: result.imported.map((skill) => skill.slug),
           warningCount: result.warnings.length,
+          ...(result.kit ? { kitSlug: result.kit.slug, kitRelease: result.kit.release, kitLicense: result.kit.license } : {}),
         },
       });
       const telemetryClient = getTelemetryClient();

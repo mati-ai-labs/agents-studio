@@ -50,6 +50,7 @@ import type {
   CompanySkillForkReassignment,
   CompanySkillForkSummary,
   CompanySkillImportResult,
+  O11KitPreview,
   CompanySkillInstallCatalogRequest,
   CompanySkillInstallCatalogResult,
   CompanySkillListQuery,
@@ -90,13 +91,20 @@ import type {
 } from "@paperclipai/shared";
 import { isUuidLike, normalizeAgentUrlKey, parseFrontmatterMarkdown } from "@paperclipai/shared";
 import { resolvePaperclipInstanceRoot } from "../home-paths.js";
-import { conflict, forbidden, notFound, unprocessable } from "../errors.js";
+import { badRequest, conflict, forbidden, notFound, unprocessable } from "../errors.js";
 import { ghFetch, gitHubApiBase, resolveRawGitHubUrl } from "./github-fetch.js";
 import { agentService } from "./agents.js";
 import { issueDocumentSelect, mapIssueDocumentRow } from "./documents.js";
 import { toIssueWorkProduct } from "./work-products.js";
 import { projectService } from "./projects.js";
 import { normalizePortablePath } from "./portable-path.js";
+import {
+  loadO11Kit,
+  o11KitCanonicalUrl,
+  parseO11KitSource,
+  previewO11Kit,
+  type O11Fetch,
+} from "./o11-kit.js";
 import { folderService } from "./folders.js";
 import {
   copyCatalogSkillFile,
@@ -3939,10 +3947,15 @@ export function companySkillService(db: Db) {
         }
       }
     } else if (skill.sourceType === "url") {
-      if (normalizedPath !== "SKILL.md") {
+      const kitFiles = getSkillMeta(skill).sourceKind === "o11_kit" ? getSkillMeta(skill).kitFiles : null;
+      const kitFile = isPlainRecord(kitFiles) ? kitFiles[normalizedPath] : undefined;
+      if (normalizedPath === "SKILL.md") {
+        content = skill.markdown;
+      } else if (typeof kitFile === "string") {
+        content = kitFile;
+      } else {
         throw notFound("This skill source only exposes SKILL.md");
       }
-      content = skill.markdown;
     } else {
       throw unprocessable("Unsupported skill source.");
     }
@@ -5606,7 +5619,70 @@ export function companySkillService(db: Db) {
     return out;
   }
 
-  async function importFromSource(companyId: string, source: string): Promise<CompanySkillImportResult> {
+  async function importO11Kit(
+    companyId: string,
+    slug: string,
+    options: { allowProprietary?: boolean; fetch?: O11Fetch },
+  ): Promise<CompanySkillImportResult> {
+    const kit = await loadO11Kit(slug, {
+      fetch: options.fetch ?? ((url, init) => fetch(url, init)),
+      allowProprietary: options.allowProprietary,
+    });
+    const locator = o11KitCanonicalUrl(slug);
+    const skills = readInlineSkillImports(companyId, kit.files)
+      .filter((skill) => kit.summary.skills.includes(skill.packageDir?.split("/").pop() ?? skill.slug));
+    if (skills.length === 0) {
+      throw unprocessable("No SKILL.md files were found in the o11 kit.");
+    }
+    for (const skill of skills) {
+      const packageDir = skill.packageDir ?? "";
+      const kitFiles: Record<string, string> = {};
+      for (const entry of skill.fileInventory) {
+        if (entry.path === "SKILL.md") continue;
+        const content = kit.files[`${packageDir}/${entry.path}`];
+        if (typeof content === "string") kitFiles[entry.path] = content;
+      }
+      skill.sourceType = "url";
+      skill.sourceLocator = locator;
+      skill.sourceRef = kit.summary.release;
+      skill.packageDir = undefined;
+      skill.metadata = {
+        sourceKind: "o11_kit",
+        kitSlug: kit.summary.slug,
+        kitRelease: kit.summary.release,
+        license: kit.summary.license,
+        effects: kit.summary.effects,
+        kitFiles,
+      };
+      skill.key = deriveCanonicalSkillKey(companyId, skill);
+    }
+    const imported = await upsertImportedSkills(companyId, skills);
+    return { imported, warnings: [], kit: kit.summary };
+  }
+
+  async function previewKit(
+    source: string,
+    options: { allowProprietary?: boolean; fetch?: O11Fetch } = {},
+  ): Promise<O11KitPreview> {
+    const slug = parseO11KitSource(source);
+    if (!slug) throw badRequest("Source is not an o11 kit URL (https://go.o11.ai/kits/<slug>)");
+    const { summary, skillFiles } = await previewO11Kit(slug, {
+      fetch: options.fetch ?? ((url, init) => fetch(url, init)),
+      allowProprietary: options.allowProprietary,
+    });
+    return { ...summary, fileCount: skillFiles.length };
+  }
+
+  async function importFromSource(
+    companyId: string,
+    source: string,
+    options: { allowProprietary?: boolean; fetch?: O11Fetch } = {},
+  ): Promise<CompanySkillImportResult> {
+    const kitSlug = parseO11KitSource(source);
+    if (kitSlug) {
+      await ensureSkillInventoryCurrent(companyId);
+      return importO11Kit(companyId, kitSlug, options);
+    }
     await ensureSkillInventoryCurrent(companyId);
     const parsed = parseSkillImportSourceInput(source);
     const local = !/^https?:\/\//i.test(parsed.resolvedSource);
@@ -6512,6 +6588,7 @@ export function companySkillService(db: Db) {
     deleteTestRun,
     pruneExpiredTestHarnessIssues,
     importFromSource,
+    previewKit,
     installFromCatalog,
     scanProjectWorkspaces,
     importPackageFiles,
