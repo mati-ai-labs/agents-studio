@@ -12,6 +12,9 @@ import type {
   CompanySkillUpdateStatus,
 } from "@paperclipai/shared";
 import { companySkillsApi } from "../api/companySkills";
+import { agentsApi } from "../api/agents";
+import { KitImportPreview } from "../components/KitImportPreview";
+import { createKitRoutines, isO11KitUrl, isPermissiveLicense } from "../lib/o11Kit";
 import { useCompany } from "../context/CompanyContext";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useToastActions } from "../context/ToastContext";
@@ -902,16 +905,74 @@ export function CompanySkills() {
     }
   }
 
+  const trimmedSource = source.trim();
+  const isKitSource = isO11KitUrl(trimmedSource);
+  const [allowLicense, setAllowLicense] = useState(false);
+  const [kitWorkflowIds, setKitWorkflowIds] = useState<string[]>([]);
+  const [kitAgentId, setKitAgentId] = useState<string | null>(null);
+
+  const kitPreviewQuery = useQuery({
+    queryKey: queryKeys.companySkills.kitPreview(selectedCompanyId ?? "", trimmedSource),
+    queryFn: () => companySkillsApi.kitPreview(selectedCompanyId!, trimmedSource),
+    enabled: Boolean(selectedCompanyId) && isKitSource,
+    retry: false,
+  });
+  const kitAgentsQuery = useQuery({
+    queryKey: queryKeys.agents.list(selectedCompanyId ?? ""),
+    queryFn: () => agentsApi.list(selectedCompanyId!),
+    enabled: Boolean(selectedCompanyId) && isKitSource,
+  });
+  const kit = isKitSource ? kitPreviewQuery.data ?? null : null;
+  const licenseGated = Boolean(kit && !isPermissiveLicense(kit.license));
+
+  useEffect(() => {
+    setAllowLicense(false);
+    setKitWorkflowIds([]);
+    setKitAgentId(null);
+  }, [trimmedSource]);
+
   const importSkill = useMutation({
-    mutationFn: (importSource: string) => companySkillsApi.importFromSource(selectedCompanyId!, importSource),
-    onSuccess: async (result) => {
+    mutationFn: async (importSource: string) => {
+      const result = await companySkillsApi.importFromSource(selectedCompanyId!, importSource, {
+        allowProprietary: allowLicense,
+      });
+      const workflows = (result.kit ?? kit)?.workflows.filter((w) => kitWorkflowIds.includes(w.id)) ?? [];
+      const routines =
+        kitAgentId && workflows.length > 0
+          ? await createKitRoutines(
+              selectedCompanyId!,
+              workflows,
+              kitAgentId,
+              Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+            )
+          : null;
+      return { result, routines };
+    },
+    onSuccess: async ({ result, routines }) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.companySkills.list(selectedCompanyId!) });
+      if (routines) {
+        await queryClient.invalidateQueries({ queryKey: ["routines", selectedCompanyId] });
+      }
       if (result.imported[0]) navigate(skillRoute(result.imported[0].id));
       pushToast({
         tone: "success",
         title: "Skills imported",
         body: `${result.imported.length} skill${result.imported.length === 1 ? "" : "s"} added.`,
       });
+      if (routines && routines.created.length > 0) {
+        pushToast({
+          tone: "success",
+          title: "Paused routines created",
+          body: `${routines.created.length} routine${routines.created.length === 1 ? "" : "s"} created paused.`,
+        });
+      }
+      for (const failure of routines?.failures ?? []) {
+        pushToast({
+          tone: "error",
+          title: `Routine "${failure.workflowId}" was not created`,
+          body: failure.message,
+        });
+      }
       if (result.warnings[0]) {
         pushToast({ tone: "warn", title: "Import warnings", body: result.warnings[0] });
       }
@@ -1084,11 +1145,11 @@ export function CompanySkills() {
   }
 
   function handleAddSkillSource() {
-    const trimmedSource = source.trim();
     if (trimmedSource.length === 0) {
       setEmptySourceHelpOpen(true);
       return;
     }
+    if (licenseGated && !allowLicense) return;
     importSkill.mutate(trimmedSource);
   }
 
@@ -1231,11 +1292,33 @@ export function CompanySkills() {
                 size="sm"
                 variant="ghost"
                 onClick={handleAddSkillSource}
-                disabled={importSkill.isPending}
+                disabled={importSkill.isPending || (licenseGated && !allowLicense)}
               >
                 {importSkill.isPending ? <RefreshCw className="h-4 w-4 animate-spin" /> : "Add"}
               </Button>
             </div>
+            {isKitSource && kitPreviewQuery.isLoading && (
+              <p className="mt-3 text-xs text-muted-foreground">Loading kit preview…</p>
+            )}
+            {isKitSource && kitPreviewQuery.error && (
+              <p className="mt-3 text-xs text-destructive" role="alert">
+                {kitPreviewQuery.error.message}
+              </p>
+            )}
+            {kit && (
+              <KitImportPreview
+                kit={kit}
+                agents={(kitAgentsQuery.data ?? []).map((a) => ({ id: a.id, name: a.name }))}
+                allowLicense={allowLicense}
+                onAllowLicenseChange={setAllowLicense}
+                selectedWorkflowIds={kitWorkflowIds}
+                onToggleWorkflow={(id, checked) =>
+                  setKitWorkflowIds((prev) => (checked ? [...prev, id] : prev.filter((x) => x !== id)))
+                }
+                agentId={kitAgentId}
+                onAgentChange={setKitAgentId}
+              />
+            )}
             {scanStatusMessage && (
               <p className="mt-3 text-xs text-muted-foreground">
                 {scanStatusMessage}
