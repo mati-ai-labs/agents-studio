@@ -5,6 +5,7 @@ export const queryKeys = {
     stats: ["companies", "stats"] as const,
   },
   companySkills: {
+    o11Kits: (companyId: string) => ["company-skills", companyId, "o11-kits"] as const,
     kitPreview: (companyId: string, source: string) => ["company-skills", companyId, "kit-preview", source] as const,
     list: (companyId: string) => ["company-skills", companyId] as const,
     detail: (companyId: string, skillId: string) => ["company-skills", companyId, skillId] as const,

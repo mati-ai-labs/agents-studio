@@ -8,6 +8,7 @@ import type {
   CompanySkillProjectScanRequest,
   CompanySkillProjectScanResult,
   CompanySkillUpdateStatus,
+  O11KitCatalogEntry,
   O11KitSummary,
 } from "@paperclipai/shared";
 import { api } from "./client";
@@ -45,6 +46,10 @@ export const companySkillsApi = {
   kitPreview: (companyId: string, source: string) =>
     api.get<O11KitSummary & { fileCount: number }>(
       `/companies/${encodeURIComponent(companyId)}/skills/kit-preview?source=${encodeURIComponent(source)}`,
+    ),
+  o11Kits: (companyId: string) =>
+    api.get<{ kits: O11KitCatalogEntry[] }>(
+      `/companies/${encodeURIComponent(companyId)}/skills/o11-kits`,
     ),
   scanProjects: (companyId: string, payload: CompanySkillProjectScanRequest = {}) =>
     api.post<CompanySkillProjectScanResult>(
