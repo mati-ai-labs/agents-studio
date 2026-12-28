@@ -315,6 +315,7 @@ function assertImportedSkillKeyAllowed(skill: ImportedSkill) {
 type SkillSourceMeta = {
   skillKey?: string;
   sourceKind?: string;
+  kitFiles?: Record<string, string>;
   missingSource?: SkillMissingSourceMarker;
   hostname?: string;
   owner?: string;
