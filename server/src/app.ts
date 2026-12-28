@@ -66,6 +66,7 @@ import { assetRoutes } from "./routes/assets.js";
 import { searchfundRoutes } from "./routes/searchfund.js";
 import { companyDashboardRoutes } from "./routes/company-dashboards.js";
 import { workMapRoutes } from "./routes/work-maps.js";
+import { registryRoutes } from "./routes/registries.js";
 import { accessRoutes } from "./routes/access.js";
 import { oauthRoutes } from "./routes/oauth.js";
 import { pluginRoutes } from "./routes/plugins.js";
@@ -298,6 +299,7 @@ export async function createApp(
   api.use(assetRoutes(db, opts.storageService));
   api.use(searchfundRoutes(db, opts.storageService));
   api.use(companyDashboardRoutes(db, opts.storageService));
+  api.use(registryRoutes(db));
   api.use(projectRoutes(db));
   api.use(caseRoutes(db, opts.storageService));
   api.use(issueTreeControlRoutes(db));
