@@ -91,4 +91,14 @@ describeEmbeddedPostgres("companySkillService o11 kit import", () => {
       svc.importFromSource(companyId, "https://go.o11.ai/kits/gtm", { fetch: f, allowProprietary: true }),
     ).resolves.toMatchObject({ imported: expect.any(Array) });
   });
+
+  it("previews non-permissive kits so the license can be shown for consent", async () => {
+    const svc = companySkillService(db);
+    const f: O11Fetch = async (url) =>
+      url.endsWith("/v1/kits/gtm") ? new Response(JSON.stringify({ ...JSON.parse(manifest), license: "Proprietary" })) : makeFetch("v1")(url);
+    await expect(svc.previewKit("https://go.o11.ai/kits/gtm", { fetch: f })).resolves.toMatchObject({
+      slug: "gtm",
+      license: "Proprietary",
+    });
+  });
 });

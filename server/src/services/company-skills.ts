@@ -5661,15 +5661,14 @@ export function companySkillService(db: Db) {
     return { imported, warnings: [], kit: kit.summary };
   }
 
-  async function previewKit(
-    source: string,
-    options: { allowProprietary?: boolean; fetch?: O11Fetch } = {},
-  ): Promise<O11KitPreview> {
+  async function previewKit(source: string, options: { fetch?: O11Fetch } = {}): Promise<O11KitPreview> {
     const slug = parseO11KitSource(source);
     if (!slug) throw badRequest("Source is not an o11 kit URL (https://go.o11.ai/kits/<slug>)");
+    // The preview is informational: it must show a non-permissive license so the person can
+    // consent to it. The license gate is enforced on import.
     const { summary, skillFiles } = await previewO11Kit(slug, {
       fetch: options.fetch ?? ((url, init) => fetch(url, init)),
-      allowProprietary: options.allowProprietary,
+      allowProprietary: true,
     });
     return { ...summary, fileCount: skillFiles.length };
   }

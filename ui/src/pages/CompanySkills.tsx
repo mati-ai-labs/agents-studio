@@ -13,7 +13,6 @@ import type {
 } from "@paperclipai/shared";
 import { companySkillsApi } from "../api/companySkills";
 import { agentsApi } from "../api/agents";
-import { ApiError } from "../api/client";
 import { KitImportPreview } from "../components/KitImportPreview";
 import { createKitRoutines, isO11KitUrl, isPermissiveLicense } from "../lib/o11Kit";
 import { useCompany } from "../context/CompanyContext";
@@ -37,7 +36,6 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "../lib/utils";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -925,10 +923,7 @@ export function CompanySkills() {
     enabled: Boolean(selectedCompanyId) && isKitSource,
   });
   const kit = isKitSource ? kitPreviewQuery.data ?? null : null;
-  const licenseGated =
-    isKitSource &&
-    ((kit && !isPermissiveLicense(kit.license)) ||
-      (kitPreviewQuery.error instanceof ApiError && kitPreviewQuery.error.status === 422));
+  const licenseGated = Boolean(kit && !isPermissiveLicense(kit.license));
 
   useEffect(() => {
     setAllowLicense(false);
@@ -1309,16 +1304,6 @@ export function CompanySkills() {
               <p className="mt-3 text-xs text-destructive" role="alert">
                 {kitPreviewQuery.error.message}
               </p>
-            )}
-            {isKitSource && kitPreviewQuery.error instanceof ApiError && kitPreviewQuery.error.status === 422 && (
-              <label className="mt-2 flex items-center gap-2 text-xs">
-                <Checkbox
-                  checked={allowLicense}
-                  onCheckedChange={(value) => setAllowLicense(value === true)}
-                  aria-label="Allow this license"
-                />
-                <span>Allow this license</span>
-              </label>
             )}
             {kit && (
               <KitImportPreview

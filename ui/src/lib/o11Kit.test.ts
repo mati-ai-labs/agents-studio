@@ -26,7 +26,7 @@ describe("o11 kit helpers", () => {
 
   it("gates non-permissive licenses", () => {
     for (const l of ["MIT", "Apache-2.0", "BSD-3-Clause"]) expect(isPermissiveLicense(l)).toBe(true);
-    for (const l of ["Proprietary", "GPL-3.0", "", null]) expect(isPermissiveLicense(l)).toBe(false);
+    for (const l of ["Proprietary", "GPL-3.0", "Apache-1.1", "MIT-0 or GPL", "", null]) expect(isPermissiveLicense(l)).toBe(false);
   });
 
   it("highlights send and spend effects", () => {

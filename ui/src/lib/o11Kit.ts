@@ -4,14 +4,15 @@ import { routinesApi } from "../api/routines";
 export type O11KitWorkflow = O11KitSummary["workflows"][number];
 
 const KIT_URL_RE = /^https?:\/\/go\.o11\.ai\/kits\/[A-Za-z0-9][A-Za-z0-9._-]*\/?(?:[?#].*)?$/;
-const PERMISSIVE_LICENSE_RE = /^(mit|apache|bsd)\b/i;
+// Must match the server gate in server/src/services/o11-kit.ts.
+const PERMISSIVE_LICENSE_RE = /^(MIT|Apache-2\.0|BSD(-[A-Za-z0-9.-]+)?)$/i;
 const WARNING_EFFECTS = new Set(["send", "spend"]);
 
 export function isO11KitUrl(source: string): boolean {
   return KIT_URL_RE.test(source.trim());
 }
 
-/** MIT / Apache / BSD (any version suffix) need no explicit consent. */
+/** MIT / Apache-2.0 / BSD (any variant) need no explicit consent. */
 export function isPermissiveLicense(license: string | null | undefined): boolean {
   if (!license) return false;
   return PERMISSIVE_LICENSE_RE.test(license.trim());
