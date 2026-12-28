@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "../lib/utils";
-import { isPermissiveLicense, isWarningEffect } from "../lib/o11Kit";
+import { isPermissiveLicense, isWarningEffect, kitNeedsAgent } from "../lib/o11Kit";
 import { describeSchedule } from "./ScheduleEditor";
 
 const NO_AGENT = "__none__";
@@ -130,6 +130,11 @@ export function KitImportPreview({
               </SelectContent>
             </Select>
           </div>
+          {kitNeedsAgent(selectedWorkflowIds, agentId) && (
+            <p className="text-amber-600 dark:text-amber-400" role="alert">
+              Pick an agent for the routines, or untick them.
+            </p>
+          )}
         </div>
       )}
     </div>
