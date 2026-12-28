@@ -16,6 +16,7 @@ import {
   Telescope,
   PanelsTopLeft,
   ChartNoAxesCombined,
+  Table2,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { NavLink } from "@/lib/router";
@@ -147,6 +148,7 @@ export function Sidebar() {
               className="pl-6"
             />
           ))}
+          <SidebarNavItem to="/registries" label="Registries" icon={Table2} />
           {showWorkspacesLink ? (
             <SidebarNavItem to="/workspaces" label="Workspaces" icon={GitBranch} />
           ) : null}
