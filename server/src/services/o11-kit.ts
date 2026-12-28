@@ -1,5 +1,5 @@
-import type { O11KitSummary, O11KitWorkflow } from "@paperclipai/shared";
-import { badRequest, unprocessable } from "../errors.js";
+import type { O11KitCatalogEntry, O11KitSummary, O11KitWorkflow } from "@paperclipai/shared";
+import { badRequest, HttpError, unprocessable } from "../errors.js";
 
 /**
  * o11 kit import helpers. Everything here is pure or takes an injected fetch so it
@@ -459,6 +459,9 @@ async function o11Get(fetchImpl: O11Fetch, url: string): Promise<Response> {
   if (response.status >= 300 && response.status < 400) {
     throw unprocessable(`o11 returned a redirect for ${url}; redirects are not followed`, { reason: "kit_redirect" });
   }
+  if (response.status >= 500) {
+    throw new HttpError(502, `o11 is unavailable (${response.status}) for ${url}`, { reason: "kit_upstream_error" });
+  }
   if (!response.ok) {
     throw unprocessable(`Failed to fetch ${url}: ${response.status}`);
   }
@@ -518,4 +521,72 @@ export async function loadO11Kit(
     files[file.path] = text;
   }
   return { summary, files, fileCount: skillFiles.length };
+}
+
+// ---------------------------------------------------------------------------
+// Catalogue (GET https://go.o11.ai/v1/kits)
+// ---------------------------------------------------------------------------
+
+const O11_CATALOG_MAX_BYTES = 2 * 1024 * 1024;
+export const O11_CATALOG_TTL_MS = 5 * 60 * 1000;
+
+export function o11KitCatalogUrl() {
+  return `https://${O11_KIT_HOST}/v1/kits`;
+}
+
+/** Parses the `/v1/kits` list, dropping malformed entries instead of failing the list. */
+export function parseO11KitCatalog(raw: unknown): O11KitCatalogEntry[] {
+  if (!raw || typeof raw !== "object" || !Array.isArray((raw as { kits?: unknown }).kits)) {
+    throw new HttpError(502, "o11 returned an unexpected catalogue response", { reason: "kit_upstream_error" });
+  }
+  const out: O11KitCatalogEntry[] = [];
+  for (const entry of (raw as { kits: unknown[] }).kits) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const k = entry as Record<string, unknown>;
+    const slug = asStr(k.slug);
+    const title = asStr(k.title);
+    if (!slug || !title || !KIT_SLUG_RE.test(slug)) continue;
+    const seller = k.seller && typeof k.seller === "object" ? (k.seller as Record<string, unknown>) : {};
+    out.push({
+      slug,
+      url: o11KitCanonicalUrl(slug),
+      title,
+      summary: asStr(k.summary),
+      license: asStr(k.license),
+      release: asStr(k.release),
+      sellerName: asStr(seller.name),
+      skillCount: Array.isArray(k.skills) ? k.skills.filter((s) => asStr(s)).length : 0,
+      workflowCount: Array.isArray(k.workflows) ? k.workflows.filter((w) => w && typeof w === "object").length : 0,
+    });
+  }
+  return out;
+}
+
+export async function fetchO11KitCatalog(fetchImpl: O11Fetch): Promise<O11KitCatalogEntry[]> {
+  const response = await o11Get(fetchImpl, o11KitCatalogUrl());
+  const text = await readLimitedText(response, O11_CATALOG_MAX_BYTES, "o11 kit catalogue");
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new HttpError(502, "o11 returned an invalid catalogue response", { reason: "kit_upstream_error" });
+  }
+  return parseO11KitCatalog(json);
+}
+
+let catalogCache: { at: number; kits: O11KitCatalogEntry[] } | null = null;
+
+export function resetO11KitCatalogCache() {
+  catalogCache = null;
+}
+
+/** Cached for 5 minutes in memory. Failures are not cached. */
+export async function getO11KitCatalog(
+  fetchImpl: O11Fetch,
+  now: () => number = Date.now,
+): Promise<O11KitCatalogEntry[]> {
+  if (catalogCache && now() - catalogCache.at < O11_CATALOG_TTL_MS) return catalogCache.kits;
+  const kits = await fetchO11KitCatalog(fetchImpl);
+  catalogCache = { at: now(), kits };
+  return kits;
 }

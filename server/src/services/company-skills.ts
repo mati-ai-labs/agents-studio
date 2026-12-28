@@ -51,6 +51,7 @@ import type {
   CompanySkillForkSummary,
   CompanySkillImportResult,
   O11KitPreview,
+  O11KitCatalogEntry,
   CompanySkillInstallCatalogRequest,
   CompanySkillInstallCatalogResult,
   CompanySkillListQuery,
@@ -99,6 +100,7 @@ import { toIssueWorkProduct } from "./work-products.js";
 import { projectService } from "./projects.js";
 import { normalizePortablePath } from "./portable-path.js";
 import {
+  getO11KitCatalog,
   loadO11Kit,
   o11KitCanonicalUrl,
   parseO11KitSource,
@@ -5661,6 +5663,10 @@ export function companySkillService(db: Db) {
     return { imported, warnings: [], kit: kit.summary };
   }
 
+  async function listO11Kits(options: { fetch?: O11Fetch } = {}): Promise<O11KitCatalogEntry[]> {
+    return getO11KitCatalog(options.fetch ?? ((url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(15_000) })));
+  }
+
   async function previewKit(source: string, options: { fetch?: O11Fetch } = {}): Promise<O11KitPreview> {
     const slug = parseO11KitSource(source);
     if (!slug) throw badRequest("Source is not an o11 kit URL (https://go.o11.ai/kits/<slug>)");
@@ -6589,6 +6595,7 @@ export function companySkillService(db: Db) {
     pruneExpiredTestHarnessIssues,
     importFromSource,
     previewKit,
+    listO11Kits,
     installFromCatalog,
     scanProjectWorkspaces,
     importPackageFiles,

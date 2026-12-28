@@ -4217,6 +4217,15 @@ registry.registerPath({
 
 registry.registerPath({
   method: "get",
+  path: "/api/companies/{companyId}/skills/o11-kits",
+  tags: ["skills"],
+  summary: "List installable o11 kits from go.o11.ai (cached 5 minutes)",
+  request: { params: z.object({ companyId: z.string() }) },
+  responses: { 200: r.ok(), 401: r.unauthorized },
+});
+
+registry.registerPath({
+  method: "get",
   path: "/api/companies/{companyId}/skills/kit-preview",
   tags: ["skills"],
   summary: "Preview an o11 kit (https://go.o11.ai/kits/<slug>) without importing it",

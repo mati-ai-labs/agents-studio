@@ -1,9 +1,13 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   assertKitLicenseAllowed,
   assertKitSizeCaps,
   buildKitSummary,
+  fetchO11KitCatalog,
+  getO11KitCatalog,
+  parseO11KitCatalog,
+  resetO11KitCatalogCache,
   loadO11Kit,
   parseKitMdWorkflows,
   parseO11KitManifest,
@@ -186,5 +190,77 @@ describe("loadO11Kit", () => {
     expect(Object.keys(kit.files).sort()).toContain("skills/ostack-setup/references/first-run.md");
     expect(calls.some((u) => u.includes("visuals") || u.includes("steps/"))).toBe(false);
     expect(calls.every((u) => u.startsWith("https://go.o11.ai/"))).toBe(true);
+  });
+});
+
+describe("o11 kit catalogue", () => {
+  const catalogJson = JSON.parse(
+    readFileSync(new URL("./fixtures/o11-kits-catalog.json", import.meta.url), "utf8"),
+  );
+  beforeEach(() => resetO11KitCatalogCache());
+
+  it("parses the live shape", () => {
+    const kits = parseO11KitCatalog(catalogJson);
+    const gtm = kits.find((k) => k.slug === "gtm")!;
+    expect(gtm).toEqual({
+      slug: "gtm",
+      url: "https://go.o11.ai/kits/gtm",
+      title: "Outbound",
+      summary: expect.stringContaining("qualify leads"),
+      license: "MIT",
+      release: expect.any(String),
+      sellerName: "o11",
+      skillCount: 3,
+      workflowCount: 2,
+    });
+  });
+
+  it("drops malformed entries instead of failing the list", () => {
+    const kits = parseO11KitCatalog({
+      kits: [null, "x", { slug: "Bad Slug", title: "t" }, { slug: "no-title" }, { slug: "ok", title: "Ok" }],
+    });
+    expect(kits).toHaveLength(1);
+    expect(kits[0]).toMatchObject({ slug: "ok", summary: null, sellerName: null, skillCount: 0, workflowCount: 0 });
+  });
+
+  it("only calls go.o11.ai and does not follow redirects", async () => {
+    const calls: string[] = [];
+    const f: O11Fetch = async (url, init) => {
+      calls.push(`${url}|${init?.redirect}`);
+      return new Response(JSON.stringify(catalogJson));
+    };
+    await fetchO11KitCatalog(f);
+    expect(calls).toEqual(["https://go.o11.ai/v1/kits|manual"]);
+    const redirect: O11Fetch = async () =>
+      new Response(null, { status: 302, headers: { location: "https://evil.example/kits" } });
+    await expect(fetchO11KitCatalog(redirect)).rejects.toMatchObject({ details: { reason: "kit_redirect" } });
+  });
+
+  it("maps upstream 5xx and bad bodies to 502", async () => {
+    await expect(fetchO11KitCatalog(async () => new Response("boom", { status: 503 }))).rejects.toMatchObject({
+      status: 502,
+    });
+    await expect(fetchO11KitCatalog(async () => new Response("<html>"))).rejects.toMatchObject({ status: 502 });
+    await expect(fetchO11KitCatalog(async () => new Response("{}"))).rejects.toMatchObject({ status: 502 });
+  });
+
+  it("caches for 5 minutes and does not cache failures", async () => {
+    let n = 0;
+    const f: O11Fetch = async () => {
+      n += 1;
+      return new Response(JSON.stringify(catalogJson));
+    };
+    let t = 1_000;
+    await getO11KitCatalog(f, () => t);
+    t += 4 * 60_000;
+    await getO11KitCatalog(f, () => t);
+    expect(n).toBe(1);
+    t += 2 * 60_000;
+    await getO11KitCatalog(f, () => t);
+    expect(n).toBe(2);
+    resetO11KitCatalogCache();
+    await expect(getO11KitCatalog(async () => new Response("x", { status: 500 }))).rejects.toMatchObject({ status: 502 });
+    await getO11KitCatalog(f, () => t);
+    expect(n).toBe(3);
   });
 });
