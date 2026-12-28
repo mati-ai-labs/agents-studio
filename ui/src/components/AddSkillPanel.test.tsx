@@ -89,9 +89,11 @@ function mount(props: Partial<Parameters<typeof AddSkillPanel>[0]> = {}) {
 }
 
 async function flush() {
-  await act(async () => {
-    await new Promise((r) => setTimeout(r, 0));
-  });
+  for (let i = 0; i < 5; i += 1) {
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  }
 }
 const byText = (c: HTMLElement, sel: string, text: string) =>
   Array.from(c.querySelectorAll<HTMLElement>(sel)).find((el) => el.textContent?.includes(text));
