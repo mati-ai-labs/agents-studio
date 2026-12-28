@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type SVGProps } from "react";
+import { useEffect, useMemo, useRef, useState, type SVGProps } from "react";
 import { Link, useNavigate, useParams } from "@/lib/router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
@@ -14,7 +14,8 @@ import type {
 import { companySkillsApi } from "../api/companySkills";
 import { agentsApi } from "../api/agents";
 import { KitImportPreview } from "../components/KitImportPreview";
-import { createKitRoutines, isO11KitUrl, isPermissiveLicense } from "../lib/o11Kit";
+import { NewSkillForm } from "../components/NewSkillForm";
+import { createKitRoutines, isO11KitUrl, isPermissiveLicense, kitNeedsAgent } from "../lib/o11Kit";
 import { useCompany } from "../context/CompanyContext";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useToastActions } from "../context/ToastContext";
@@ -36,7 +37,6 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "../lib/utils";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Boxes,
@@ -251,57 +251,6 @@ function parentDirectoryPaths(filePath: string) {
     parents.push(segments.slice(0, index + 1).join("/"));
   }
   return parents;
-}
-
-function NewSkillForm({
-  onCreate,
-  isPending,
-  onCancel,
-}: {
-  onCreate: (payload: CompanySkillCreateRequest) => void;
-  isPending: boolean;
-  onCancel: () => void;
-}) {
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [description, setDescription] = useState("");
-
-  return (
-    <div className="border-b border-border px-4 py-4">
-      <div className="space-y-3">
-        <Input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="Skill name"
-          className="h-9 rounded-none border-0 border-b border-border px-0 shadow-none focus-visible:ring-0"
-        />
-        <Input
-          value={slug}
-          onChange={(event) => setSlug(event.target.value)}
-          placeholder="optional-shortname"
-          className="h-9 rounded-none border-0 border-b border-border px-0 shadow-none focus-visible:ring-0"
-        />
-        <Textarea
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-          placeholder="Short description"
-          className="min-h-20 rounded-none border-0 border-b border-border px-0 shadow-none focus-visible:ring-0"
-        />
-        <div className="flex items-center justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onCancel} disabled={isPending}>
-            Cancel
-          </Button>
-          <Button
-            size="sm"
-            onClick={() => onCreate({ name, slug: slug || null, description: description || null })}
-            disabled={isPending || name.trim().length === 0}
-          >
-            {isPending ? "Creating..." : "Create skill"}
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 function SkillTree({
@@ -925,11 +874,20 @@ export function CompanySkills() {
   const kit = isKitSource ? kitPreviewQuery.data ?? null : null;
   const licenseGated = Boolean(kit && !isPermissiveLicense(kit.license));
 
+  const preselectedFor = useRef("");
   useEffect(() => {
     setAllowLicense(false);
     setKitWorkflowIds([]);
     setKitAgentId(null);
+    preselectedFor.current = "";
   }, [trimmedSource]);
+  useEffect(() => {
+    if (kit && preselectedFor.current !== trimmedSource) {
+      preselectedFor.current = trimmedSource;
+      setKitWorkflowIds(kit.workflows.map((w) => w.id));
+    }
+  }, [kit, trimmedSource]);
+  const kitBlockedNoAgent = Boolean(kit) && kitNeedsAgent(kitWorkflowIds, kitAgentId);
 
   const importSkill = useMutation({
     mutationFn: async (importSource: string) => {
@@ -946,9 +904,9 @@ export function CompanySkills() {
               Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
             )
           : null;
-      return { result, routines };
+      return { result, routines, workflows };
     },
-    onSuccess: async ({ result, routines }) => {
+    onSuccess: async ({ result, routines, workflows }) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.companySkills.list(selectedCompanyId!) });
       if (routines) {
         await queryClient.invalidateQueries({ queryKey: ["routines", selectedCompanyId] });
@@ -959,6 +917,13 @@ export function CompanySkills() {
         title: "Skills imported",
         body: `${result.imported.length} skill${result.imported.length === 1 ? "" : "s"} added.`,
       });
+      if (workflows.length > 0 && !routines) {
+        pushToast({
+          tone: "warn",
+          title: "No routines created",
+          body: "Workflows were selected but no agent was chosen, so no routines were created.",
+        });
+      }
       if (routines && routines.created.length > 0) {
         pushToast({
           tone: "success",
@@ -1208,7 +1173,7 @@ export function CompanySkills() {
           <DialogHeader>
             <DialogTitle>Add a skill source</DialogTitle>
             <DialogDescription>
-              Paste a local path, GitHub URL, or `skills.sh` command into the field first.
+              Paste a local path, GitHub URL, `skills.sh` command or o11 kit URL into the field first.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-sm">
@@ -1285,14 +1250,14 @@ export function CompanySkills() {
               <input
                 value={source}
                 onChange={(event) => setSource(event.target.value)}
-                placeholder="Paste path, GitHub URL, or skills.sh command"
+                placeholder="Paste path, GitHub URL, skills.sh command or o11 kit URL"
                 className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
               />
               <Button
                 size="sm"
                 variant="ghost"
                 onClick={handleAddSkillSource}
-                disabled={importSkill.isPending || (licenseGated && !allowLicense)}
+                disabled={importSkill.isPending || (licenseGated && !allowLicense) || kitBlockedNoAgent}
               >
                 {importSkill.isPending ? <RefreshCw className="h-4 w-4 animate-spin" /> : "Add"}
               </Button>
@@ -1331,6 +1296,10 @@ export function CompanySkills() {
               onCreate={(payload) => createSkill.mutate(payload)}
               isPending={createSkill.isPending}
               onCancel={() => setCreateOpen(false)}
+              onUseAsSource={(url) => {
+                setSource(url);
+                setCreateOpen(false);
+              }}
             />
           )}
 

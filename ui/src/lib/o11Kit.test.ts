@@ -64,3 +64,17 @@ describe("o11 kit helpers", () => {
     expect(out.created).toEqual(["b"]);
   });
 });
+
+describe("kit import guards", () => {
+  it("looksLikeUrl detects http(s) links", async () => {
+    const { looksLikeUrl } = await import("./o11Kit");
+    expect(looksLikeUrl(" https://x.io/a")).toBe(true);
+    expect(looksLikeUrl("My skill")).toBe(false);
+  });
+  it("kitNeedsAgent is true only with workflows and no agent", async () => {
+    const { kitNeedsAgent } = await import("./o11Kit");
+    expect(kitNeedsAgent(["a"], null)).toBe(true);
+    expect(kitNeedsAgent(["a"], "x")).toBe(false);
+    expect(kitNeedsAgent([], null)).toBe(false);
+  });
+});

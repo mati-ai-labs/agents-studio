@@ -12,6 +12,15 @@ export function isO11KitUrl(source: string): boolean {
   return KIT_URL_RE.test(source.trim());
 }
 
+export function looksLikeUrl(value: string): boolean {
+  return /^https?:\/\//i.test(value.trim());
+}
+
+/** Workflows are ticked but no agent chosen: routines cannot be created. */
+export function kitNeedsAgent(selectedWorkflowIds: string[], agentId: string | null): boolean {
+  return selectedWorkflowIds.length > 0 && !agentId;
+}
+
 /** MIT / Apache-2.0 / BSD (any variant) need no explicit consent. */
 export function isPermissiveLicense(license: string | null | undefined): boolean {
   if (!license) return false;

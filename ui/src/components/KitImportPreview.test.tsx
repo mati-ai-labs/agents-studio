@@ -82,4 +82,14 @@ describe("KitImportPreview", () => {
   it("describes multiple windows", () => {
     expect(describeKitCron(["0 8 * * 1-5", "0 14 * * 1-5"])).toContain(" · ");
   });
+
+  it("warns when workflows are selected without an agent", () => {
+    const { container } = render({ selectedWorkflowIds: ["outbound"], agentId: null });
+    expect(container.textContent).toContain("Pick an agent for the routines, or untick them.");
+  });
+
+  it("does not warn with an agent or no selected workflows", () => {
+    expect(render({ selectedWorkflowIds: ["outbound"], agentId: "a1" }).container.textContent).not.toContain("Pick an agent");
+    expect(render({ selectedWorkflowIds: [], agentId: null }).container.textContent).not.toContain("Pick an agent");
+  });
 });
