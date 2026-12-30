@@ -443,3 +443,43 @@ describe("parseClaudeStreamJson usage extraction", () => {
     expect(parsed.usageBasis).toBe("per_run");
   });
 });
+
+describe("parseClaudeStreamJson mcp_servers", () => {
+  const result = JSON.stringify({ type: "result", subtype: "success", result: "ok" });
+  const init = (extra: Record<string, unknown>) =>
+    JSON.stringify({ type: "system", subtype: "init", session_id: "s1", model: "m", ...extra });
+
+  it("captures connected, failed and needs-auth servers", () => {
+    const parsed = parseClaudeStreamJson(
+      [
+        init({
+          mcp_servers: [
+            { name: "github", status: "connected", source: "project" },
+            { name: "google-workspace", status: "failed", source: "user" },
+            { name: "apollo", status: "needs-auth" },
+            { name: "x", status: "something-new" },
+          ],
+        }),
+        result,
+      ].join("\n"),
+    );
+    expect(parsed.mcpServers).toEqual([
+      { name: "github", status: "connected", source: "project" },
+      { name: "google-workspace", status: "failed", source: "user" },
+      { name: "apollo", status: "needs-auth", source: null },
+      { name: "x", status: "something-new", source: null },
+    ]);
+  });
+
+  it("returns null when the field is absent", () => {
+    expect(parseClaudeStreamJson([init({}), result].join("\n")).mcpServers).toBeNull();
+    expect(parseClaudeStreamJson(init({})).mcpServers).toBeNull();
+  });
+
+  it("skips malformed entries and keeps mcpServers when there is no result event", () => {
+    const parsed = parseClaudeStreamJson(
+      init({ mcp_servers: [null, "x", [], { name: "a" }, { status: "failed" }, { name: "ok", status: "failed" }] }),
+    );
+    expect(parsed.mcpServers).toEqual([{ name: "ok", status: "failed", source: null }]);
+  });
+});
