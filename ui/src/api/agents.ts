@@ -12,6 +12,7 @@ import type {
   HeartbeatRun,
   Approval,
   AgentConfigRevision,
+  ToolHealthResponse,
 } from "@paperclipai/shared";
 import type {
   AdapterModelProfileDefinition,
@@ -89,6 +90,8 @@ function agentPath(id: string, companyId?: string, suffix = "") {
 }
 
 export const agentsApi = {
+  toolHealth: (companyId: string, limit = 10) =>
+    api.get<ToolHealthResponse>(`/companies/${companyId}/tool-health?limit=${limit}`),
   list: (companyId: string) => api.get<Agent[]>(`/companies/${companyId}/agents`),
   org: (companyId: string) => api.get<OrgNode[]>(`/companies/${companyId}/org`),
   listConfigurations: (companyId: string) =>
