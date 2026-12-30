@@ -3671,6 +3671,15 @@ registry.registerPath({
 
 registry.registerPath({
   method: "get",
+  path: "/api/companies/{companyId}/tool-health",
+  tags: ["runs"],
+  summary: "Per-agent MCP tool server startup health from recent runs",
+  request: { params: z.object({ companyId: z.string() }), query: z.object({ limit: z.string().optional() }) },
+  responses: { 200: r.ok(), 401: r.unauthorized },
+});
+
+registry.registerPath({
+  method: "get",
   path: "/api/companies/{companyId}/live-runs",
   tags: ["runs"],
   summary: "List live runs for a company",
