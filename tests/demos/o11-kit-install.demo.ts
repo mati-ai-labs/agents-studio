@@ -47,7 +47,7 @@ test("o11 kit install", async ({ page, request }) => {
 
   await page.addInitScript((id) => localStorage.setItem("paperclip.selectedCompanyId", id), company.id);
   await page.goto(`/${company.issuePrefix}/skills`);
-  await expect(page.getByRole("heading", { name: "Skills" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("#main-content").getByRole("heading", { name: "Skills" })).toBeVisible({ timeout: 30_000 });
   await caption(page, "Skills page: add a skill");
 
   await page.locator("aside button:has(svg.lucide-plus)").click();
