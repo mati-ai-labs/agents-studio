@@ -41,6 +41,9 @@ jobs:
       - run: pnpm build
       - run: google-chrome --version
 
+      - name: Install Playwright ffmpeg (video recording)
+        run: npx playwright install ffmpeg
+
       - name: Validate spec path
         run: |
           case "$DEMO_SPEC" in
