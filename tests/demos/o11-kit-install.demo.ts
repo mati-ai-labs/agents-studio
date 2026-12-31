@@ -50,7 +50,7 @@ test("o11 kit install", async ({ page, request }) => {
   await expect(page.locator("#main-content").getByRole("heading", { name: "Skills" })).toBeVisible({ timeout: 30_000 });
   await caption(page, "Skills page: add a skill");
 
-  await page.locator("aside button:has(svg.lucide-plus)").click();
+  await page.locator("#main-content aside button:has(svg.lucide-plus)").click();
   await caption(page, "Click + to start a new skill", 800);
 
   await page.getByPlaceholder("Skill name").pressSequentially(KIT_URL, { delay: 15 });
