@@ -7,6 +7,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
+import { isVideoAttachment } from "../lib/video-attachment";
 import { useQuery } from "@tanstack/react-query";
 import { cn, formatDate, formatDateTime } from "@/lib/utils";
 import { Braces, CalendarDays, FileText, Globe, Image as ImageIcon, Loader2, UserRound } from "lucide-react";
@@ -380,7 +381,12 @@ export function IssueOutputPanel({
     attachment.contentType.startsWith("image/");
 
   const imageAttachments = attachments.filter(isImageAttachment);
-  const documentAttachments = attachments.filter((a) => !isImageAttachment(a));
+  const videoAttachments = attachments.filter(
+    (a) => !isImageAttachment(a) && isVideoAttachment(a),
+  );
+  const documentAttachments = attachments.filter(
+    (a) => !isImageAttachment(a) && !isVideoAttachment(a),
+  );
 
   const handleImageClick = useCallback(
     (attachment: IssueAttachment) => {
@@ -488,6 +494,20 @@ export function IssueOutputPanel({
               </div>
             )}
 
+            {/* Video players */}
+            {videoAttachments.length > 0 && (
+              <div className="min-w-0 space-y-3">
+                <h3 className="text-xs font-semibold text-foreground">
+                  Videos ({videoAttachments.length})
+                </h3>
+                <div className="grid min-w-0 gap-3">
+                  {videoAttachments.map((attachment) => (
+                    <VideoPlayer key={attachment.id} attachment={attachment} />
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Document list */}
             {documentAttachments.length > 0 && (
               <div className="min-w-0 space-y-3">
@@ -562,6 +582,46 @@ export function IssueOutputPanel({
         />
       )}
     </>
+  );
+}
+
+function VideoPlayer({
+  attachment,
+  hideTitle = false,
+}: {
+  attachment: IssueAttachment;
+  hideTitle?: boolean;
+}) {
+  const name = attachment.originalFilename ?? attachment.id;
+  return (
+    <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+      <video
+        controls
+        preload="metadata"
+        src={attachment.contentPath}
+        aria-label={name}
+        className="block max-h-[70vh] w-full bg-black"
+      >
+        Your browser cannot play this video.{" "}
+        <a href={attachment.contentPath} download>
+          Download
+        </a>
+      </video>
+      <div className="flex min-w-0 items-center justify-between gap-3 px-3 py-2">
+        {hideTitle ? (
+          <span />
+        ) : (
+          <p className="min-w-0 truncate text-xs font-medium">{name}</p>
+        )}
+        <a
+          href={attachment.contentPath}
+          download={attachment.originalFilename ?? undefined}
+          className="shrink-0 text-xs text-muted-foreground transition-colors hover:text-foreground"
+        >
+          Download
+        </a>
+      </div>
+    </div>
   );
 }
 
@@ -641,7 +701,11 @@ function DocumentViewerModal({
 
         {/* Content */}
         <div className="flex-1 overflow-auto min-h-0">
-          {isMd ? (
+          {isVideoAttachment(attachment) ? (
+            <div className="p-4">
+              <VideoPlayer attachment={attachment} hideTitle />
+            </div>
+          ) : isMd ? (
             <MarkdownDocViewer contentPath={attachment.contentPath} />
           ) : isHtmlFile ? (
             <HtmlDocViewer contentPath={attachment.contentPath} />

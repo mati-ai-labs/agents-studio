@@ -1,0 +1,72 @@
+name: PR Demo Video
+
+# Opt-in: records a short Playwright video of a UI flow. Never a required check.
+# - Add the `demo-video` label to a PR to run it from the PR head (works before merge).
+# - workflow_dispatch (once this file is on the default branch) runs any spec by path.
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      spec:
+        description: "Demo spec path (default: tests/demos/o11-kit-install.demo.ts)"
+        type: string
+        default: tests/demos/o11-kit-install.demo.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-demo-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  demo:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'demo-video'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DEMO_SPEC: ${{ inputs.spec || 'tests/demos/o11-kit-install.demo.ts' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: google-chrome --version
+
+      - name: Install Playwright ffmpeg (video recording)
+        run: npx playwright install ffmpeg
+
+      - name: Validate spec path
+        run: |
+          case "$DEMO_SPEC" in
+            tests/demos/*.demo.ts) test -f "$DEMO_SPEC" ;;
+            *) echo "spec must be tests/demos/*.demo.ts"; exit 1 ;;
+          esac
+
+      - name: Record demo (60 s cap)
+        env:
+          PAPERCLIP_PLAYWRIGHT_CHANNEL: chrome
+        run: npx playwright test --config tests/demos/playwright.config.ts "$DEMO_SPEC"
+
+      - name: Collect videos
+        if: always()
+        run: |
+          mkdir -p demo-out
+          find tests/demos/test-results -name '*.webm' -exec sh -c 'cp "$1" "demo-out/$(basename "$(dirname "$1")").webm"' _ {} \; || true
+          ls -la demo-out
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: demo-video
+          path: demo-out/*.webm
+          if-no-files-found: warn
+          retention-days: 14
