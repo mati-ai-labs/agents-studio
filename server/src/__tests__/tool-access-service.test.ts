@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import express from "express";
 import request from "supertest";
+import { oauthClientMetadataRoutes } from "../routes/oauth-client-metadata.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   activityLog,
@@ -2447,6 +2448,7 @@ describeEmbeddedPostgres("tool access service", () => {
       "linear",
       "google-sheets",
       "context7",
+      "higgsfield",
     ]);
     expect(res.body.apps.map((app: { slug: string }) => app.slug)).not.toContain("google-drive");
     expect(res.body.apps).toEqual(
@@ -2960,6 +2962,229 @@ describeEmbeddedPostgres("tool access service", () => {
     expect(unchangedConnection.credentialSecretRefs.map((ref) => ref.secretId).sort()).toEqual(workspaceSecretIds);
     const [resolved] = await db.select().from(issueThreadInteractions).where(eq(issueThreadInteractions.id, interaction.id));
     expect(resolved).toMatchObject({ status: "accepted", result: { version: 1, outcome: "accepted" } });
+  });
+
+  describe("hosted MCP OAuth client selection (CIMD, DCR)", () => {
+    const REDIRECT = "https://paperclip-public.example/api/tools/oauth/callback";
+    const CIMD_URL = "https://paperclip-public.example/oauth/mcp-client.json";
+    const actor = { actorType: "user" as const, actorId: "board" };
+
+    function mockHostedMcp(asMetadata: Record<string, unknown>, opts: { onRegister?: (body: Record<string, unknown>) => Record<string, unknown> } = {}) {
+      const tokenBodies: URLSearchParams[] = [];
+      const registrations: Record<string, unknown>[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        const href = String(url);
+        if (href === "https://mcp.higgsfield.ai/.well-known/oauth-protected-resource") {
+          return { ok: true, status: 200, headers: new Headers(), json: async () => ({ authorization_servers: ["https://auth.higgsfield.test"] }) } as Response;
+        }
+        if (href === "https://auth.higgsfield.test/.well-known/oauth-authorization-server") {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers(),
+            json: async () => ({
+              authorization_endpoint: "https://auth.higgsfield.test/authorize",
+              token_endpoint: "https://auth.higgsfield.test/token",
+              ...asMetadata,
+            }),
+          } as Response;
+        }
+        if (href === "https://auth.higgsfield.test/register") {
+          const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          registrations.push(body);
+          return { ok: true, status: 201, headers: new Headers(), json: async () => opts.onRegister?.(body) ?? { client_id: "dcr-client-1" } } as Response;
+        }
+        if (href === "https://auth.higgsfield.test/token") {
+          const body = init?.body as URLSearchParams;
+          tokenBodies.push(body);
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers(),
+            json: async () => ({ access_token: `access-${tokenBodies.length}`, refresh_token: "refresh-1", expires_in: 3600, token_type: "Bearer" }),
+          } as Response;
+        }
+        if (href === "https://mcp.higgsfield.ai/mcp") {
+          return mcpHttpResponse({
+            jsonrpc: "2.0",
+            id: "paperclip-catalog-refresh",
+            result: { tools: [{ name: "generate_image", annotations: { readOnlyHint: false } }] },
+          });
+        }
+        throw new Error(`unexpected fetch ${href}`);
+      });
+      return { tokenBodies, registrations };
+    }
+
+    async function connectHiggsfield(companyId: string) {
+      const service = toolAccessService(db);
+      const connected = await service.connectGalleryApp(companyId, { galleryKey: "higgsfield" });
+      return { service, connected };
+    }
+
+    it("lists Higgsfield in the gallery as a quarantined hosted MCP oauth app", async () => {
+      const company = await createCompany(db);
+      const { connected } = await connectHiggsfield(company.id);
+      expect(connected.auth).toMatchObject({ kind: "oauth" });
+      expect(connected.connection.config).toMatchObject({
+        url: "https://mcp.higgsfield.ai/mcp",
+        sourceTemplateKey: "higgsfield",
+        quarantineNewEntries: true,
+      });
+      expect(connected.suggestedDefaults).toMatchObject({ askFirstRiskLevels: ["write", "destructive"] });
+    });
+
+    it("uses CIMD when no client id is configured and the server advertises support", async () => {
+      vi.stubEnv("PAPERCLIP_PUBLIC_URL", "https://paperclip-public.example");
+      const company = await createCompany(db);
+      const { service, connected } = await connectHiggsfield(company.id);
+      const { tokenBodies, registrations } = mockHostedMcp({
+        client_id_metadata_document_supported: true,
+        registration_endpoint: "https://auth.higgsfield.test/register",
+      });
+
+      const started = await service.startOAuth(company.id, connected.connectionId, { redirectUri: REDIRECT, actor });
+      const url = new URL(started.authorizationUrl);
+      expect(url.searchParams.get("client_id")).toBe(CIMD_URL);
+      expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+      expect(registrations).toHaveLength(0);
+
+      await service.completeOAuthCallback({ state: url.searchParams.get("state")!, code: "code-1", redirectUri: REDIRECT, actor });
+      expect(tokenBodies[0]?.get("client_id")).toBe(CIMD_URL);
+      expect(tokenBodies[0]?.get("client_secret")).toBeNull();
+
+      const [row] = await db.select().from(toolConnections).where(eq(toolConnections.id, connected.connectionId));
+      await db.update(toolConnections).set({
+        config: { ...row.config, oauth: { ...(row.config.oauth as Record<string, unknown>), expiresAt: "2000-01-01T00:00:00.000Z" } },
+      }).where(eq(toolConnections.id, row.id));
+      await service.checkHealth(connected.connectionId);
+      const refresh = tokenBodies.find((body) => body.get("grant_type") === "refresh_token");
+      expect(refresh?.get("client_id")).toBe(CIMD_URL);
+      expect(refresh?.get("client_secret")).toBeNull();
+    });
+
+    it("registers once via DCR and reuses the client id on reconnect, callback and refresh", async () => {
+      vi.stubEnv("PAPERCLIP_PUBLIC_URL", "https://paperclip-public.example");
+      const company = await createCompany(db);
+      const { service, connected } = await connectHiggsfield(company.id);
+      const { tokenBodies, registrations } = mockHostedMcp({ registration_endpoint: "https://auth.higgsfield.test/register" });
+
+      const first = await service.startOAuth(company.id, connected.connectionId, { redirectUri: REDIRECT, actor });
+      expect(new URL(first.authorizationUrl).searchParams.get("client_id")).toBe("dcr-client-1");
+      expect(registrations).toHaveLength(1);
+      expect(registrations[0]).toMatchObject({
+        redirect_uris: [REDIRECT],
+        token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code", "refresh_token"],
+      });
+
+      const second = await service.startOAuth(company.id, connected.connectionId, { redirectUri: REDIRECT, actor });
+      expect(new URL(second.authorizationUrl).searchParams.get("client_id")).toBe("dcr-client-1");
+      expect(registrations).toHaveLength(1);
+
+      await service.completeOAuthCallback({ state: new URL(second.authorizationUrl).searchParams.get("state")!, code: "code-1", redirectUri: REDIRECT, actor });
+      expect(tokenBodies[0]?.get("client_id")).toBe("dcr-client-1");
+
+      const [row] = await db.select().from(toolConnections).where(eq(toolConnections.id, connected.connectionId));
+      await db.update(toolConnections).set({
+        config: { ...row.config, oauth: { ...(row.config.oauth as Record<string, unknown>), expiresAt: "2000-01-01T00:00:00.000Z" } },
+      }).where(eq(toolConnections.id, row.id));
+      await service.checkHealth(connected.connectionId);
+      const refresh = tokenBodies.find((body) => body.get("grant_type") === "refresh_token");
+      expect(refresh?.get("client_id")).toBe("dcr-client-1");
+      expect(registrations).toHaveLength(1);
+    });
+
+    it("stores a DCR client secret as a company secret and sends it on token requests", async () => {
+      vi.stubEnv("PAPERCLIP_PUBLIC_URL", "https://paperclip-public.example");
+      const company = await createCompany(db);
+      const { service, connected } = await connectHiggsfield(company.id);
+      const { tokenBodies } = mockHostedMcp(
+        { registration_endpoint: "https://auth.higgsfield.test/register" },
+        { onRegister: () => ({ client_id: "dcr-client-2", client_secret: "dcr-secret-2" }) },
+      );
+
+      const started = await service.startOAuth(company.id, connected.connectionId, { redirectUri: REDIRECT, actor });
+      const [row] = await db.select().from(toolConnections).where(eq(toolConnections.id, connected.connectionId));
+      expect(JSON.stringify(row.config)).not.toContain("dcr-secret-2");
+      expect(row.config.oauth).toMatchObject({ clientId: "dcr-client-2", clientSource: "dcr", clientSecretRef: { secretId: expect.any(String) } });
+
+      await service.completeOAuthCallback({ state: new URL(started.authorizationUrl).searchParams.get("state")!, code: "code-1", redirectUri: REDIRECT, actor });
+      expect(tokenBodies[0]?.get("client_secret")).toBe("dcr-secret-2");
+    });
+
+    it("prefers a configured client id over CIMD and DCR", async () => {
+      vi.stubEnv("PAPERCLIP_PUBLIC_URL", "https://paperclip-public.example");
+      vi.stubEnv("PAPERCLIP_TOOL_OAUTH_HIGGSFIELD_CLIENT_ID", "configured-client");
+      const company = await createCompany(db);
+      const { service, connected } = await connectHiggsfield(company.id);
+      const { registrations } = mockHostedMcp({
+        client_id_metadata_document_supported: true,
+        registration_endpoint: "https://auth.higgsfield.test/register",
+      });
+      const started = await service.startOAuth(company.id, connected.connectionId, { redirectUri: REDIRECT, actor });
+      expect(new URL(started.authorizationUrl).searchParams.get("client_id")).toBe("configured-client");
+      expect(registrations).toHaveLength(0);
+    });
+
+    it("falls back to CIMD before DCR and fails with an enter-a-client-id message when neither exists", async () => {
+      vi.stubEnv("PAPERCLIP_PUBLIC_URL", "https://paperclip-public.example");
+      const company = await createCompany(db);
+      const { service, connected } = await connectHiggsfield(company.id);
+      mockHostedMcp({});
+      await expect(
+        service.startOAuth(company.id, connected.connectionId, { redirectUri: REDIRECT, actor }),
+      ).rejects.toMatchObject({
+        status: 422,
+        message: expect.stringMatching(/enter a client ID/),
+        details: { code: "oauth_client_id_required" },
+      });
+    });
+
+    it("discards the draft after a missing client id so a retry with a manual client id connects", async () => {
+      vi.stubEnv("PAPERCLIP_PUBLIC_URL", "https://paperclip-public.example");
+      const company = await createCompany(db);
+      const { service, connected } = await connectHiggsfield(company.id);
+      const { registrations } = mockHostedMcp({});
+      await expect(
+        service.startOAuth(company.id, connected.connectionId, { redirectUri: REDIRECT, actor }),
+      ).rejects.toMatchObject({ details: { code: "oauth_client_id_required" } });
+
+      await service.discardDraftConnection(connected.connectionId);
+      const leftover = await db.select().from(toolConnections).where(eq(toolConnections.companyId, company.id));
+      expect(leftover).toHaveLength(0);
+
+      const retried = await service.connectGalleryApp(company.id, { galleryKey: "higgsfield", oauthClientId: "manual-client" });
+      const started = await service.startOAuth(company.id, retried.connectionId, { redirectUri: REDIRECT, actor });
+      expect(new URL(started.authorizationUrl).searchParams.get("client_id")).toBe("manual-client");
+      expect(registrations).toHaveLength(0);
+    });
+
+    it("never discards a connection that is no longer a draft", async () => {
+      const company = await createCompany(db);
+      const { service, connected } = await connectHiggsfield(company.id);
+      await db.update(toolConnections).set({ status: "active" }).where(eq(toolConnections.id, connected.connectionId));
+      await service.discardDraftConnection(connected.connectionId);
+      const [row] = await db.select().from(toolConnections).where(eq(toolConnections.id, connected.connectionId));
+      expect(row?.status).toBe("active");
+    });
+
+    it("serves a public CIMD document whose client_id is its own URL", async () => {
+      vi.stubEnv("PAPERCLIP_PUBLIC_URL", "https://paperclip-public.example");
+      const app = express();
+      app.use(oauthClientMetadataRoutes());
+      const res = await request(app).get("/oauth/mcp-client.json");
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        client_id: CIMD_URL,
+        client_name: "Agents Studio",
+        client_uri: "https://paperclip-public.example",
+        redirect_uris: [REDIRECT],
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none",
+      });
+    });
   });
 
   it("starts and completes OAuth app sign-in with PKCE state and secret-backed tokens", async () => {

@@ -67,6 +67,8 @@ const HTTP_METHODS = new Set(["get", "put", "post", "delete", "options", "head",
 const explicitOpenApiCoverageExclusions = new Set([
   // Pipeline routes are experimental and not yet represented in the public OpenAPI document.
   "pipelines.ts",
+  // Mounted at the site root (not /api): the public CIMD client metadata document.
+  "oauth-client-metadata.ts",
   // Case routes are experimental (enableCases flag) and not yet in the public OpenAPI document.
   "cases.ts",
   // Smoke lab routes are experimental and not yet represented in the public OpenAPI document.

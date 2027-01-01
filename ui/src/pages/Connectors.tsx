@@ -38,6 +38,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { McpServersSection } from "@/components/McpServersSection";
 import {
   connectorsApi,
   type ConnectorRecord,
@@ -620,6 +621,8 @@ export function Connectors() {
           ))}
         </div>
       )}
+
+      {companyId ? <McpServersSection companyId={companyId} /> : null}
 
       {/* Manual configure dialog (Jira/GitHub) */}
       <Dialog open={!!configureDialogType} onOpenChange={(open) => !open && setConfigureDialogType(null)}>

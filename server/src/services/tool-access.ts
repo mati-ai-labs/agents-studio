@@ -136,6 +136,8 @@ type OAuthProviderEndpoints = {
   tokenUrl: string;
   grantType?: "authorization_code" | "client_credentials";
   metadataUrl?: string | null;
+  registrationEndpoint?: string | null;
+  cimdSupported?: boolean;
 };
 
 type ToolAccessServiceOptions = {
@@ -3657,6 +3659,127 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
     return oauthClientConfig(provider);
   }
 
+  const OAUTH_CLIENT_NAME = "Agents Studio";
+  const OAUTH_CLIENT_METADATA_PATH = "/oauth/mcp-client.json";
+
+  type ResolvedOAuthClient = {
+    clientIdEnv: string | null;
+    clientSecretEnv: string | null;
+    clientId: string;
+    clientSecret: string | null;
+    source: "configured" | "cimd" | "dcr";
+    clientSecretRef?: { secretId: string } | null;
+    registrationEndpoint?: string | null;
+    cimdSupported?: boolean;
+  };
+
+  function oauthClientIdMissing(provider: string): HttpError {
+    return unprocessable(
+      `No OAuth client ID is available for ${provider}. This server does not support automatic client registration, so enter a client ID (and secret, if it has one) from the provider's developer settings.`,
+      { code: "oauth_client_id_required" },
+    );
+  }
+
+  /**
+   * Picks the OAuth client for a connection: configured env/stored client id, else CIMD when the
+   * authorization server supports client ID metadata documents, else one-time DCR (RFC 7591).
+   * Without `endpoints` (token refresh) only already-known clients can be returned.
+   */
+  async function resolveOAuthClient(
+    connection: typeof toolConnections.$inferSelect,
+    input: {
+      provider: string;
+      endpoints?: OAuthProviderEndpoints | null;
+      redirectUri?: string | null;
+      actor?: ActorInfo;
+    },
+  ): Promise<ResolvedOAuthClient> {
+    const configured = oauthClientForConnection(connection, input.provider);
+    if (configured.clientId) return { ...configured, clientId: configured.clientId, source: "configured" };
+
+    const oauth = oauthConfig(connection);
+    const storedClientId = typeof oauth.clientId === "string" && oauth.clientId ? oauth.clientId : null;
+    const storedSource = oauth.clientSource === "cimd" || oauth.clientSource === "dcr"
+      ? oauth.clientSource
+      : oauth.clientSource === "manual" ? "configured" : null;
+    const secretRef = asRecord(oauth.clientSecretRef);
+    const storedSecretId = typeof secretRef.secretId === "string" ? secretRef.secretId : null;
+    const registrationEndpoint = input.endpoints?.registrationEndpoint
+      ?? (typeof oauth.registrationEndpoint === "string" ? oauth.registrationEndpoint : null);
+    const cimdSupported = input.endpoints?.cimdSupported ?? oauth.cimdSupported === true;
+    const base = { clientIdEnv: null, clientSecretEnv: null, registrationEndpoint, cimdSupported };
+
+    // CIMD client ids are derived from the public URL, so recompute when we can; reuse the stored id otherwise (refresh).
+    if (storedSource === "cimd" && input.redirectUri) {
+      return { ...base, clientId: new URL(OAUTH_CLIENT_METADATA_PATH, input.redirectUri).toString(), clientSecret: null, source: "cimd" };
+    }
+    if (storedClientId && storedSource) {
+      const clientSecret = storedSecretId
+        ? await secrets.resolveSecretValue(connection.companyId, storedSecretId, "latest", {
+            consumerType: "tool_connection",
+            consumerId: connection.id,
+            configPath: "oauth.client_secret",
+            actorType: input.actor?.actorType ?? "system",
+            actorId: input.actor?.actorId ?? null,
+          })
+        : null;
+      return { ...base, clientId: storedClientId, clientSecret, source: storedSource, clientSecretRef: storedSecretId ? { secretId: storedSecretId } : null };
+    }
+    if (!input.endpoints || !input.redirectUri) throw oauthClientIdMissing(input.provider);
+
+    if (cimdSupported) {
+      return { ...base, clientId: new URL(OAUTH_CLIENT_METADATA_PATH, input.redirectUri).toString(), clientSecret: null, source: "cimd" };
+    }
+    if (registrationEndpoint) {
+      const response = await fetchRemoteHttpUrl(registrationEndpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({
+          client_name: OAUTH_CLIENT_NAME,
+          client_uri: new URL("/", input.redirectUri).toString(),
+          redirect_uris: [input.redirectUri],
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+          token_endpoint_auth_method: "none",
+        }),
+      });
+      const payload = asRecord(await response.json().catch(() => ({})) as unknown);
+      if (!response.ok || typeof payload.client_id !== "string" || !payload.client_id) {
+        throw new HttpError(502, "OAuth client registration failed", {
+          code: "oauth_client_registration_failed",
+          status: response.status,
+        });
+      }
+      let clientSecret: string | null = null;
+      let clientSecretRef: { secretId: string } | null = null;
+      if (typeof payload.client_secret === "string" && payload.client_secret) {
+        clientSecret = payload.client_secret;
+        const secret = await secrets.create(connection.companyId, {
+          name: `${connection.name} OAuth client secret ${randomUUID().slice(0, 8)}`,
+          key: `tool_app.${randomUUID()}.oauth_client_secret`,
+          provider: "local_encrypted",
+          value: clientSecret,
+          description: `Dynamically registered OAuth client secret for ${connection.name}.`,
+        }, actorForSecret(input.actor));
+        clientSecretRef = { secretId: secret.id };
+      }
+      return { ...base, clientId: payload.client_id, clientSecret, source: "dcr", clientSecretRef };
+    }
+    throw oauthClientIdMissing(input.provider);
+  }
+
+  /** Config fields persisted so callback and refresh reuse the same client. */
+  function oauthClientConfigPatch(client: ResolvedOAuthClient) {
+    if (client.source === "configured") return {};
+    return {
+      clientId: client.clientId,
+      clientSource: client.source,
+      clientSecretRef: client.clientSecretRef ?? null,
+      registrationEndpoint: client.registrationEndpoint ?? null,
+      cimdSupported: client.cimdSupported === true,
+    };
+  }
+
   function base64UrlSha256(input: string) {
     return createHash("sha256").update(input).digest("base64url");
   }
@@ -3820,12 +3943,16 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
     if (!metadata) return null;
     let authorizationUrl = typeof metadata.authorization_endpoint === "string" ? metadata.authorization_endpoint : null;
     let tokenUrl = typeof metadata.token_endpoint === "string" ? metadata.token_endpoint : null;
+    let registrationEndpoint = typeof metadata.registration_endpoint === "string" ? metadata.registration_endpoint : null;
+    let cimdSupported = metadata.client_id_metadata_document_supported === true;
     if (!authorizationUrl || !tokenUrl) {
       for (const authMetadataUrl of await authServerMetadataUrls(metadata)) {
         const authMetadata = await fetchJsonRecord(authMetadataUrl);
         if (!authMetadata) continue;
         authorizationUrl = authorizationUrl ?? (typeof authMetadata.authorization_endpoint === "string" ? authMetadata.authorization_endpoint : null);
         tokenUrl = tokenUrl ?? (typeof authMetadata.token_endpoint === "string" ? authMetadata.token_endpoint : null);
+        registrationEndpoint = registrationEndpoint ?? (typeof authMetadata.registration_endpoint === "string" ? authMetadata.registration_endpoint : null);
+        cimdSupported = cimdSupported || authMetadata.client_id_metadata_document_supported === true;
         if (authorizationUrl && tokenUrl) break;
       }
     }
@@ -3836,6 +3963,8 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
       authorizationUrl,
       tokenUrl,
       metadataUrl,
+      registrationEndpoint,
+      cimdSupported,
     };
   }
 
@@ -3904,6 +4033,22 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
     return { provider: app.slug, scopes: method.defaults?.scopesHint ?? [], authorizationUrl, tokenUrl, grantType: "authorization_code", metadataUrl };
   }
 
+  /** Gallery apps with fixed endpoints use them; hosted MCP apps with none (e.g. Higgsfield) are discovered from the server URL. */
+  async function oauthEndpointsForGalleryEntry(
+    connection: typeof toolConnections.$inferSelect,
+    galleryEntry: AppDefinition,
+    challenge?: string | null,
+  ): Promise<OAuthProviderEndpoints> {
+    const method = connectionMethodFor(galleryEntry);
+    const hasFixedEndpoints = Boolean(method.defaults?.metadataUrl || (method.defaults?.authorizationEndpoint && method.defaults?.tokenEndpoint));
+    if (!hasFixedEndpoints && method.transport === "mcp_remote") {
+      const discovered = await discoverOAuthEndpoints(connection, challenge);
+      if (!discovered) throw unprocessable("This app did not advertise OAuth sign in", { code: "oauth_discovery_failed" });
+      return { ...discovered, provider: galleryEntry.slug };
+    }
+    return oauthProviderEndpoints(galleryEntry);
+  }
+
   async function oauthEndpointsForConnection(
     connection: typeof toolConnections.$inferSelect,
     challenge?: string | null,
@@ -3914,7 +4059,7 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
     const galleryEntry = sourceTemplateKey ? getConnectableAppDefinition(sourceTemplateKey) : null;
     const endpoints = smokeLabEndpoints
       ?? (galleryEntry && connectionMethodFor(galleryEntry).auth === "oauth"
-      ? await oauthProviderEndpoints(galleryEntry)
+      ? await oauthEndpointsForGalleryEntry(connection, galleryEntry, challenge)
       : await discoverOAuthEndpoints(connection, challenge));
     if (!endpoints) throw unprocessable("This app connection does not advertise OAuth sign in");
     assertNotSmokeLabOAuthEndpoints(connection, endpoints);
@@ -4042,8 +4187,7 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
         reconnectUrl: connectionReconnectUrl(connection),
       });
     }
-    const client = oauthClientForConnection(connection, oauth.provider);
-    if (!client.clientId) throw unprocessable(`OAuth client id is not configured for ${oauth.provider}`);
+    const client = await resolveOAuthClient(connection, { provider: oauth.provider, actor });
     const refreshToken = refreshRef
       ? await secrets.resolveSecretValue(connection.companyId, refreshRef.secretId, refreshRef.versionSelector ?? "latest", {
           consumerType: "tool_connection",
@@ -4181,6 +4325,9 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
       };
       config = normalizeGoogleSheetsConnectionConfig(config);
       await assertGoogleSheetsSpreadsheetOwnership(companyId, config);
+    }
+    if (input.oauthClientId && transport === "mcp_remote") {
+      config = { ...config, oauth: { ...asRecord(config.oauth), clientId: input.oauthClientId, clientSource: "manual" } };
     }
     if (transport === "mcp_remote") await assertRemoteEndpointAllowed(config);
     if (transport === "local_stdio") await stdioTemplateId(companyId, config);
@@ -4746,8 +4893,12 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
     if (endpoints.grantType === "client_credentials") {
       throw unprocessable("This app uses shared machine credentials and does not need browser sign in");
     }
-    const client = oauthClientForConnection(connection, endpoints.provider);
-    if (!client.clientId) throw unprocessable(`OAuth client id is not configured for ${endpoints.provider}`);
+    const client = await resolveOAuthClient(connection, {
+      provider: endpoints.provider,
+      endpoints,
+      redirectUri: input.redirectUri,
+      actor: input.actor,
+    });
 
     await db.delete(toolOauthStates).where(lt(toolOauthStates.expiresAt, new Date()));
 
@@ -4841,14 +4992,38 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
         scopes: endpoints.scopes,
         grantType: "authorization_code",
         clientIdEnv: client.clientIdEnv,
-        clientSecretEnv: client.clientSecret ? client.clientSecretEnv : null,
+        clientSecretEnv: client.clientSecret && client.source === "configured" ? client.clientSecretEnv : null,
+        ...oauthClientConfigPatch(client),
         credentialScope: credentialScope(connection, input.actor),
       },
     };
-    await db
+    const needsClientSecretRef = Boolean(client.clientSecretRef)
+      && !connection.credentialSecretRefs.some((ref) => ref.configPath === "oauth.client_secret");
+    const [updatedForStart] = await db
       .update(toolConnections)
-      .set({ config: nextConfig, transportConfig: nextConfig, updatedAt: new Date() })
-      .where(eq(toolConnections.id, connection.id));
+      .set({
+        config: nextConfig,
+        transportConfig: nextConfig,
+        ...(needsClientSecretRef
+          ? {
+              credentialSecretRefs: [
+                ...connection.credentialSecretRefs,
+                {
+                  secretId: client.clientSecretRef!.secretId,
+                  versionSelector: "latest" as const,
+                  configPath: "oauth.client_secret",
+                  required: false,
+                  label: "OAuth client secret",
+                },
+              ],
+            }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(toolConnections.id, connection.id))
+      .returning();
+    // Bind the dynamically registered client secret so it can be resolved on callback and refresh.
+    if (needsClientSecretRef && updatedForStart) await syncCredentialBindings(updatedForStart);
 
     return {
       connectionId: connection.id,
@@ -4897,8 +5072,12 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
     const sourceTemplateKey = typeof connection.config.sourceTemplateKey === "string" ? connection.config.sourceTemplateKey : null;
     const galleryEntry = sourceTemplateKey ? getConnectableAppDefinition(sourceTemplateKey) : null;
     const endpoints = await oauthEndpointsForConnection(connection, null, input.redirectUri);
-    const client = oauthClientForConnection(connection, endpoints.provider);
-    if (!client.clientId) throw unprocessable(`OAuth client id is not configured for ${endpoints.provider}`);
+    const client = await resolveOAuthClient(connection, {
+      provider: endpoints.provider,
+      endpoints,
+      redirectUri: input.redirectUri,
+      actor: input.actor,
+    });
 
     const token = await exchangeOAuthToken({
       tokenUrl: endpoints.tokenUrl,
@@ -5007,7 +5186,8 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
         metadataUrl: endpoints.metadataUrl ?? null,
         scopes: endpoints.scopes,
         clientIdEnv: client.clientIdEnv,
-        clientSecretEnv: client.clientSecret ? client.clientSecretEnv : null,
+        clientSecretEnv: client.clientSecret && client.source === "configured" ? client.clientSecretEnv : null,
+        ...oauthClientConfigPatch(client),
         credentialScope: credentialScope(connection, input.actor),
         expiresAt,
         scope: token.scope,
@@ -5827,6 +6007,25 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
       await syncCredentialBindings(row);
       await ensureRuntimeSlot(row);
       return toConnection(row);
+    },
+
+    /**
+     * Removes a connection created by a connect request whose sign in could not start, so a retry
+     * (for example with a manually entered client id) does not collide on the unique name.
+     * Only draft connections are removed; the app goes too when no other connection uses it.
+     */
+    discardDraftConnection: async (connectionId: string): Promise<void> => {
+      const [removed] = await db
+        .delete(toolConnections)
+        .where(and(eq(toolConnections.id, connectionId), eq(toolConnections.status, "draft")))
+        .returning();
+      if (!removed) return;
+      const [remaining] = await db
+        .select({ id: toolConnections.id })
+        .from(toolConnections)
+        .where(eq(toolConnections.applicationId, removed.applicationId))
+        .limit(1);
+      if (!remaining) await db.delete(toolApplications).where(eq(toolApplications.id, removed.applicationId));
     },
 
     archiveConnection: async (connectionId: string): Promise<ToolConnection> => {

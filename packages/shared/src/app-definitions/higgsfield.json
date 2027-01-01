@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "slug": "higgsfield",
+  "name": "Higgsfield",
+  "description": "Generate images and video with Higgsfield.",
+  "categories": [
+    "other"
+  ],
+  "featured": false,
+  "branding": {
+    "logoUrl": "https://www.google.com/s2/favicons?domain=higgsfield.ai&sz=128"
+  },
+  "urlPatterns": [
+    "https://mcp.higgsfield.ai/*"
+  ],
+  "methods": [
+    {
+      "key": "mcp",
+      "transport": "mcp_remote",
+      "auth": "oauth",
+      "ownershipModes": [
+        "customer"
+      ],
+      "whenToUse": "Sign in with your Higgsfield account. No OAuth app setup is needed.",
+      "defaults": {
+        "serverUrl": "https://mcp.higgsfield.ai/mcp"
+      },
+      "guidanceMd": "Connect Higgsfield to let agents generate images and video. Generation tools spend paid credits on your Higgsfield account, so new tools start quarantined and write or generate tools ask first by default.",
+      "riskTier": "S3"
+    }
+  ]
+}
