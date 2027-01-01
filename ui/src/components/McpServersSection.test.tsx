@@ -77,7 +77,9 @@ describe("McpServersSection", () => {
     expect(validateMcpUrl("https://mcp.higgsfield.ai/mcp")).toBeNull();
   });
 
-  it("lists only mcp_remote connections with the awaiting-review count", () => {
+  it("lists only mcp_remote connections with the awaiting-review count", async () => {
+    // The per-row catalog query resolves after the rows render, so wait for it.
+    for (let i = 0; i < 20 && !container.textContent?.includes("need review"); i++) await flush();
     const rows = container.querySelectorAll("[data-testid=mcp-server-row]");
     expect(rows).toHaveLength(1);
     expect(rows[0].textContent).toContain("2 new tools need review");
