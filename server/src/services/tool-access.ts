@@ -3699,7 +3699,9 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
 
     const oauth = oauthConfig(connection);
     const storedClientId = typeof oauth.clientId === "string" && oauth.clientId ? oauth.clientId : null;
-    const storedSource = oauth.clientSource === "cimd" || oauth.clientSource === "dcr" ? oauth.clientSource : null;
+    const storedSource = oauth.clientSource === "cimd" || oauth.clientSource === "dcr"
+      ? oauth.clientSource
+      : oauth.clientSource === "manual" ? "configured" : null;
     const secretRef = asRecord(oauth.clientSecretRef);
     const storedSecretId = typeof secretRef.secretId === "string" ? secretRef.secretId : null;
     const registrationEndpoint = input.endpoints?.registrationEndpoint
@@ -4323,6 +4325,9 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
       };
       config = normalizeGoogleSheetsConnectionConfig(config);
       await assertGoogleSheetsSpreadsheetOwnership(companyId, config);
+    }
+    if (input.oauthClientId && transport === "mcp_remote") {
+      config = { ...config, oauth: { ...asRecord(config.oauth), clientId: input.oauthClientId, clientSource: "manual" } };
     }
     if (transport === "mcp_remote") await assertRemoteEndpointAllowed(config);
     if (transport === "local_stdio") await stdioTemplateId(companyId, config);

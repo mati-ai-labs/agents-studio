@@ -93,6 +93,7 @@ function boardRoutes() {
       <Route path="company/settings/evals" element={<RestrictedOperatorGate><Evals /></RestrictedOperatorGate>} />
       <Route path="chat" element={<CeoChat />} />
       <Route path="skills/*" element={<RestrictedOperatorGate><CompanySkills /></RestrictedOperatorGate>} />
+      <Route path="apps/:connectionId/setup" element={<Navigate to="/connectors" replace />} />
       <Route path="connectors" element={<RestrictedOperatorGate><Connectors /></RestrictedOperatorGate>} />
       <Route path="settings" element={<LegacySettingsRedirect />} />
       <Route path="settings/*" element={<LegacySettingsRedirect />} />
