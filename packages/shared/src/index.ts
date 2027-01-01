@@ -29,6 +29,14 @@ export {
   type PipelineHealthWarningCode,
 } from "./pipeline-health.js";
 export {
+  aggregateToolHealthForAgent,
+  clampToolHealthLimit,
+  type ToolHealthAgent,
+  type ToolHealthResponse,
+  type ToolHealthRunInput,
+  type ToolHealthServer,
+} from "./tool-health.js";
+export {
   caseTypeMatchesPipeline,
   deriveCaseType,
   type CaseTypePipelineRef,

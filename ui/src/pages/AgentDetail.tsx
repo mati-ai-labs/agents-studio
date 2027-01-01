@@ -11,6 +11,7 @@ import {
 import { companySkillsApi } from "../api/companySkills";
 import { budgetsApi } from "../api/budgets";
 import { heartbeatsApi } from "../api/heartbeats";
+import { RunToolsLine, ToolHealthBanner } from "../components/ToolHealth";
 import { instanceSettingsApi } from "../api/instanceSettings";
 import { ApiError } from "../api/client";
 import { ChartCard, RunActivityChart, PriorityChart, IssueStatusChart, SuccessRateChart } from "../components/ActivityCharts";
@@ -687,6 +688,13 @@ export function AgentDetail() {
     enabled: Boolean(resolvedAgentId) && needsDashboardData,
   });
 
+  const { data: toolHealth } = useQuery({
+    queryKey: queryKeys.agents.toolHealth(resolvedCompanyId ?? ""),
+    queryFn: () => agentsApi.toolHealth(resolvedCompanyId!, 10),
+    enabled: !!resolvedCompanyId && !!agent?.id,
+    staleTime: 60_000,
+  });
+  const agentToolHealth = toolHealth?.agents.find((a) => a.agentId === agent?.id) ?? null;
   const { data: heartbeats } = useQuery({
     queryKey: queryKeys.heartbeats(resolvedCompanyId!, agent?.id ?? undefined),
     queryFn: () => heartbeatsApi.list(resolvedCompanyId!, agent?.id ?? undefined, AGENT_RUN_LIST_LIMIT),
@@ -1048,6 +1056,7 @@ export function AgentDetail() {
       )}
 
       {actionError && <p className="text-sm text-destructive">{actionError}</p>}
+      <ToolHealthBanner health={agentToolHealth} agentRouteId={canonicalAgentRef} />
       {isPendingApproval && (
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-400/40 dark:bg-amber-950/30 dark:text-amber-200">
           <span>This agent is pending board approval and cannot be invoked yet.</span>
@@ -3373,6 +3382,8 @@ function RunDetail({ run: initialRun, agentRouteId, adapterType, adapterConfig }
             </div>
           )}
         </div>
+
+        <RunToolsLine resultJson={run.resultJson} />
 
         {/* Collapsible session row */}
         {hasSession && (

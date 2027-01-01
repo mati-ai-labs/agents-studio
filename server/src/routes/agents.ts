@@ -35,6 +35,11 @@ import {
   writePaperclipSkillSyncPreference,
 } from "@paperclipai/adapter-utils/server-utils";
 import { trackAgentCreated } from "@paperclipai/shared/telemetry";
+import {
+  aggregateToolHealthForAgent,
+  clampToolHealthLimit,
+  type ToolHealthResponse,
+} from "@paperclipai/shared";
 import { validate } from "../middleware/validate.js";
 import {
   agentService,
@@ -3592,6 +3597,43 @@ export function agentRoutes(
     const summary = req.query.summary === "true" || req.query.summary === "1";
     const runs = await heartbeat.list(companyId, agentId, limit, { summary });
     res.json(runs);
+  });
+
+  router.get("/companies/:companyId/tool-health", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    const limit = clampToolHealthLimit(req.query.limit);
+
+    const companyAgents = await db
+      .select({ id: agentsTable.id })
+      .from(agentsTable)
+      .where(eq(agentsTable.companyId, companyId));
+
+    const agents = await Promise.all(
+      companyAgents.map(async ({ id: agentId }) => {
+        const rows = await db
+          .select({
+            runId: heartbeatRuns.id,
+            finishedAt: heartbeatRuns.finishedAt,
+            mcpServers: sql<unknown>`${heartbeatRuns.resultJson} -> 'mcpServers'`.as("mcpServers"),
+          })
+          .from(heartbeatRuns)
+          .where(
+            and(
+              eq(heartbeatRuns.companyId, companyId),
+              eq(heartbeatRuns.agentId, agentId),
+              not(inArray(heartbeatRuns.status, ["queued", "running"])),
+              sql`jsonb_typeof(${heartbeatRuns.resultJson} -> 'mcpServers') = 'array'`,
+            ),
+          )
+          .orderBy(desc(heartbeatRuns.finishedAt))
+          .limit(limit);
+        return aggregateToolHealthForAgent(agentId, rows);
+      }),
+    );
+
+    const body: ToolHealthResponse = { limit, agents: agents.filter((a) => a.runsWithData > 0) };
+    res.json(body);
   });
 
   router.get("/companies/:companyId/live-runs", async (req, res) => {

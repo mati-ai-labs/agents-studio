@@ -43,7 +43,29 @@ export function claudeModelUsageTotals(modelUsage: unknown): UsageSummary | null
   return { inputTokens, outputTokens, cachedInputTokens };
 }
 
+export interface ClaudeMcpServerStatus {
+  name: string;
+  status: string;
+  source: string | null;
+}
+
+export function parseClaudeMcpServers(value: unknown): ClaudeMcpServerStatus[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: ClaudeMcpServerStatus[] = [];
+  for (const raw of value) {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) continue;
+    const entry = raw as Record<string, unknown>;
+    const name = typeof entry.name === "string" ? entry.name.trim() : "";
+    const status = typeof entry.status === "string" ? entry.status.trim() : "";
+    if (!name || !status) continue;
+    const source = typeof entry.source === "string" && entry.source.trim() ? entry.source.trim() : null;
+    out.push({ name, status, source });
+  }
+  return out;
+}
+
 export function parseClaudeStreamJson(stdout: string) {
+  let mcpServers: ClaudeMcpServerStatus[] | null = null;
   let sessionId: string | null = null;
   let model = "";
   let finalResult: Record<string, unknown> | null = null;
@@ -59,6 +81,8 @@ export function parseClaudeStreamJson(stdout: string) {
     if (type === "system" && asString(event.subtype, "") === "init") {
       sessionId = asString(event.session_id, sessionId ?? "") || sessionId;
       model = asString(event.model, model);
+      const initMcp = parseClaudeMcpServers(event.mcp_servers);
+      if (initMcp) mcpServers = initMcp;
       continue;
     }
 
@@ -92,6 +116,7 @@ export function parseClaudeStreamJson(stdout: string) {
       usageBasis: null as "per_run" | null,
       summary: assistantTexts.join("\n\n").trim(),
       resultJson: null as Record<string, unknown> | null,
+      mcpServers,
     };
   }
 
@@ -116,6 +141,7 @@ export function parseClaudeStreamJson(stdout: string) {
     usageBasis: "per_run" as const,
     summary,
     resultJson: finalResult,
+    mcpServers,
   };
 }
 
