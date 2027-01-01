@@ -43,7 +43,7 @@ import {
 } from "@paperclipai/shared";
 import { validate } from "../middleware/validate.js";
 import { getActorInfo, assertBoard, assertCompanyAccess, hasCompanyAccess } from "./authz.js";
-import { badRequest, forbidden, notFound, unprocessable } from "../errors.js";
+import { HttpError, badRequest, forbidden, notFound, unprocessable } from "../errors.js";
 import { accessService, googleSheetsRobotEmailFromEnv, logActivity, toolAccessPolicyService, toolAccessService } from "../services/index.js";
 import { ToolGatewayHttpError, type ToolGatewayService } from "../services/tool-gateway.js";
 
@@ -249,6 +249,17 @@ export function toolAccessRoutes(
         const start = await svc.startOAuth(companyId, result.connectionId, {
           redirectUri: oauthRedirectUri(),
           actor: getActorInfo(req),
+        }).catch(async (error: unknown) => {
+          // Without a usable OAuth client the new draft connection is useless; drop it so the
+          // operator can retry with a client id without hitting the unique connection name.
+          if (
+            !req.body.applicationId
+            && error instanceof HttpError
+            && (error.details as { code?: string } | undefined)?.code === "oauth_client_id_required"
+          ) {
+            await svc.discardDraftConnection(result.connectionId);
+          }
+          throw error;
         });
         result.auth.startUrl = start.authorizationUrl;
       }

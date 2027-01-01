@@ -140,7 +140,7 @@ export function McpServersSection({ companyId }: { companyId: string }) {
         </h2>
         <div className="flex items-center gap-2">
           {higgsfield ? (
-            <Button variant="outline" size="sm" disabled={submitting} onClick={() => void connect({ galleryKey: "higgsfield" })}>
+            <Button variant="outline" size="sm" disabled={submitting} onClick={() => { setSubmitError(null); void connect({ galleryKey: "higgsfield" }); }}>
               Connect {higgsfield.name}
             </Button>
           ) : null}
@@ -149,6 +149,7 @@ export function McpServersSection({ companyId }: { companyId: string }) {
           </Button>
         </div>
       </div>
+      {!open && submitError ? <p role="alert" className="text-sm text-destructive">{submitError}</p> : null}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Hosted MCP servers</CardTitle>

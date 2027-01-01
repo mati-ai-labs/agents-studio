@@ -6009,6 +6009,25 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
       return toConnection(row);
     },
 
+    /**
+     * Removes a connection created by a connect request whose sign in could not start, so a retry
+     * (for example with a manually entered client id) does not collide on the unique name.
+     * Only draft connections are removed; the app goes too when no other connection uses it.
+     */
+    discardDraftConnection: async (connectionId: string): Promise<void> => {
+      const [removed] = await db
+        .delete(toolConnections)
+        .where(and(eq(toolConnections.id, connectionId), eq(toolConnections.status, "draft")))
+        .returning();
+      if (!removed) return;
+      const [remaining] = await db
+        .select({ id: toolConnections.id })
+        .from(toolConnections)
+        .where(eq(toolConnections.applicationId, removed.applicationId))
+        .limit(1);
+      if (!remaining) await db.delete(toolApplications).where(eq(toolApplications.id, removed.applicationId));
+    },
+
     archiveConnection: async (connectionId: string): Promise<ToolConnection> => {
       const row = await db.transaction(async (tx) => {
         const [updatedConnection] = await tx

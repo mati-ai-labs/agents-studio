@@ -3141,6 +3141,34 @@ describeEmbeddedPostgres("tool access service", () => {
       });
     });
 
+    it("discards the draft after a missing client id so a retry with a manual client id connects", async () => {
+      vi.stubEnv("PAPERCLIP_PUBLIC_URL", "https://paperclip-public.example");
+      const company = await createCompany(db);
+      const { service, connected } = await connectHiggsfield(company.id);
+      const { registrations } = mockHostedMcp({});
+      await expect(
+        service.startOAuth(company.id, connected.connectionId, { redirectUri: REDIRECT, actor }),
+      ).rejects.toMatchObject({ details: { code: "oauth_client_id_required" } });
+
+      await service.discardDraftConnection(connected.connectionId);
+      const leftover = await db.select().from(toolConnections).where(eq(toolConnections.companyId, company.id));
+      expect(leftover).toHaveLength(0);
+
+      const retried = await service.connectGalleryApp(company.id, { galleryKey: "higgsfield", oauthClientId: "manual-client" });
+      const started = await service.startOAuth(company.id, retried.connectionId, { redirectUri: REDIRECT, actor });
+      expect(new URL(started.authorizationUrl).searchParams.get("client_id")).toBe("manual-client");
+      expect(registrations).toHaveLength(0);
+    });
+
+    it("never discards a connection that is no longer a draft", async () => {
+      const company = await createCompany(db);
+      const { service, connected } = await connectHiggsfield(company.id);
+      await db.update(toolConnections).set({ status: "active" }).where(eq(toolConnections.id, connected.connectionId));
+      await service.discardDraftConnection(connected.connectionId);
+      const [row] = await db.select().from(toolConnections).where(eq(toolConnections.id, connected.connectionId));
+      expect(row?.status).toBe("active");
+    });
+
     it("serves a public CIMD document whose client_id is its own URL", async () => {
       vi.stubEnv("PAPERCLIP_PUBLIC_URL", "https://paperclip-public.example");
       const app = express();
