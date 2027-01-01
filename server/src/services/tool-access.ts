@@ -4992,10 +4992,33 @@ export function toolAccessService(db: Db, options: ToolAccessServiceOptions = {}
         credentialScope: credentialScope(connection, input.actor),
       },
     };
-    await db
+    const needsClientSecretRef = Boolean(client.clientSecretRef)
+      && !connection.credentialSecretRefs.some((ref) => ref.configPath === "oauth.client_secret");
+    const [updatedForStart] = await db
       .update(toolConnections)
-      .set({ config: nextConfig, transportConfig: nextConfig, updatedAt: new Date() })
-      .where(eq(toolConnections.id, connection.id));
+      .set({
+        config: nextConfig,
+        transportConfig: nextConfig,
+        ...(needsClientSecretRef
+          ? {
+              credentialSecretRefs: [
+                ...connection.credentialSecretRefs,
+                {
+                  secretId: client.clientSecretRef!.secretId,
+                  versionSelector: "latest" as const,
+                  configPath: "oauth.client_secret",
+                  required: false,
+                  label: "OAuth client secret",
+                },
+              ],
+            }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(toolConnections.id, connection.id))
+      .returning();
+    // Bind the dynamically registered client secret so it can be resolved on callback and refresh.
+    if (needsClientSecretRef && updatedForStart) await syncCredentialBindings(updatedForStart);
 
     return {
       connectionId: connection.id,
