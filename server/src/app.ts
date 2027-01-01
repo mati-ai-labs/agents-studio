@@ -39,6 +39,7 @@ import { boardChatRoutes } from "./routes/board-chat.js";
 import { approvalRoutes } from "./routes/approvals.js";
 import { secretRoutes } from "./routes/secrets.js";
 import { toolAccessRoutes } from "./routes/tool-access.js";
+import { oauthClientMetadataRoutes } from "./routes/oauth-client-metadata.js";
 import { smokeLabRoutes } from "./routes/smoke-lab.js";
 import { costRoutes } from "./routes/costs.js";
 import { evalRoutes } from "./routes/evals.js";
@@ -253,6 +254,8 @@ export async function createApp(
     }),
   );
   app.use("/api/auth", authRoutes(db));
+  // Public CIMD document for hosted MCP OAuth; must stay reachable without auth.
+  app.use(oauthClientMetadataRoutes());
   if (opts.betterAuthHandler) {
     app.all("/api/auth/{*authPath}", opts.betterAuthHandler);
   }

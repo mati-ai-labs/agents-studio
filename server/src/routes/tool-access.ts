@@ -1,3 +1,4 @@
+import { configuredPublicOrigin } from "./oauth-client-metadata.js";
 import { Router, type Request } from "express";
 import type { Db } from "@paperclipai/db";
 import { agents, companies } from "@paperclipai/db";
@@ -91,20 +92,7 @@ export function toolAccessRoutes(
   const svc = toolAccessService(db, options);
   const policySvc = toolAccessPolicyService(db);
 
-  function configuredPublicBaseUrl() {
-    const raw = (
-      process.env.PAPERCLIP_PUBLIC_URL?.trim()
-      || process.env.PAPERCLIP_AUTH_PUBLIC_BASE_URL?.trim()
-      || process.env.BETTER_AUTH_URL?.trim()
-      || process.env.BETTER_AUTH_BASE_URL?.trim()
-    );
-    if (!raw) return null;
-    try {
-      return new URL(raw).origin;
-    } catch {
-      return null;
-    }
-  }
+  const configuredPublicBaseUrl = configuredPublicOrigin;
 
   function oauthRedirectUri() {
     const configured = configuredPublicBaseUrl();
