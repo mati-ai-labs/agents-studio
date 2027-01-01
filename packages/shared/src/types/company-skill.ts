@@ -331,6 +331,19 @@ export interface O11KitSummary {
   workflows: O11KitWorkflow[];
 }
 
+export interface O11KitCatalogEntry {
+  slug: string;
+  /** https://go.o11.ai/kits/<slug> */
+  url: string;
+  title: string;
+  summary: string | null;
+  license: string | null;
+  release: string | null;
+  sellerName: string | null;
+  skillCount: number;
+  workflowCount: number;
+}
+
 export interface O11KitPreview extends O11KitSummary {
   fileCount: number;
 }

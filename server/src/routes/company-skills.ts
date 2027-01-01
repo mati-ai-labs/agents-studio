@@ -334,6 +334,12 @@ export function companySkillRoutes(db: Db) {
     res.json(await svc.categoryCounts(companyId));
   });
 
+  router.get("/companies/:companyId/skills/o11-kits", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    res.json({ kits: await svc.listO11Kits() });
+  });
+
   router.get("/companies/:companyId/skills/kit-preview", async (req, res) => {
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);

@@ -35,7 +35,7 @@ describe("NewSkillForm URL guard", () => {
   it("blocks creation and shows hint for a generic URL", () => {
     const { container, type, createButton, onUseAsSource } = setup();
     type("https://example.com/foo");
-    expect(container.textContent).toContain("This looks like a link. Paste it in the import box above instead.");
+    expect(container.textContent).toContain("This looks like a link. Use the “From a link” tab to add it.");
     expect(createButton().disabled).toBe(true);
     expect(onUseAsSource).not.toHaveBeenCalled();
   });

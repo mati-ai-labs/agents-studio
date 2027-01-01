@@ -189,6 +189,7 @@ export type {
   O11KitSummary,
   O11KitWorkflow,
   O11KitPreview,
+  O11KitCatalogEntry,
   CompanySkillProjectScanRequest,
   CompanySkillProjectScanCandidateStatus,
   CompanySkillProjectScanCandidate,

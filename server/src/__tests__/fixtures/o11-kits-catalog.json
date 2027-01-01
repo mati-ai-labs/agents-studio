@@ -1,0 +1,97 @@
+{
+  "kits": [
+    {
+      "slug": "8hats-ai-executive-checkup",
+      "title": "8Hats AI Executive Checkup",
+      "summary": "See how you work with AI agents: a free report on your last 14 days in Claude Code, Codex and other AI agents.",
+      "release": "1.1.1",
+      "license": "8Hats source-available evaluation license",
+      "seller": {
+        "slug": "8hats-lab",
+        "name": "8Hats Lab",
+        "isO11": false,
+        "listingId": null
+      },
+      "skills": [
+        "8hats-ai-executive-checkup"
+      ],
+      "workflows": [
+        {
+          "id": "checkup",
+          "title": "Run the Checkup",
+          "skill": "8hats-ai-executive-checkup",
+          "summary": "Confirm the history folders, count the last 14 full days and open the report on your computer."
+        }
+      ],
+      "uses": {
+        "hosts": [
+          "8hats.ai",
+          "app.8hats.ai",
+          "github.com"
+        ],
+        "tools": [],
+        "effects": [
+          "read",
+          "write",
+          "send"
+        ]
+      },
+      "requires": [],
+      "hasSettings": false,
+      "publishedAt": "2026-12-24T13:05:29.273Z",
+      "visibility": "public",
+      "cover": "/v1/kits/8hats-ai-executive-checkup/raw/visuals/1.png?v=d86234ff1cec1bca",
+      "category": "productivity",
+      "featured": false,
+      "installs": 1
+    },
+    {
+      "slug": "gtm",
+      "title": "Outbound",
+      "summary": "Find and qualify leads, send personal first messages, answer replies, follow up and book meetings.",
+      "release": "0.13.6+69dec2e3",
+      "license": "MIT",
+      "seller": {
+        "slug": "o11",
+        "name": "o11",
+        "isO11": true,
+        "listingId": null
+      },
+      "skills": [
+        "ostack-follow-ups",
+        "ostack-outbound",
+        "ostack-setup"
+      ],
+      "workflows": [
+        {
+          "id": "outbound",
+          "skill": "ostack-outbound",
+          "summary": "Find, qualify and research leads, then write and send first messages."
+        },
+        {
+          "id": "follow-ups",
+          "skill": "ostack-follow-ups",
+          "summary": "Read replies, answer them, send due follow-ups and book meetings, across every audience."
+        }
+      ],
+      "uses": {
+        "hosts": [],
+        "tools": [],
+        "effects": [
+          "read",
+          "write",
+          "send",
+          "spend"
+        ]
+      },
+      "requires": [],
+      "hasSettings": false,
+      "publishedAt": "2026-12-16T18:11:18.653Z",
+      "visibility": "public",
+      "cover": "/v1/kits/gtm/raw/visuals/1.webp?v=8d7927a4f9a65796",
+      "category": "sales",
+      "featured": false,
+      "installs": 255
+    }
+  ]
+}
